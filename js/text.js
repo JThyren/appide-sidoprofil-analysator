@@ -1,0 +1,157 @@
+// All förklarande text om punkter, mått och frågor. Skild från koden så att den lätt kan granskas.
+import { REF } from './geometry.js';
+import { plain } from './overlay.js';
+
+export const CALIB = {
+  por: { name: 'Öronpunkt', help: 'Hörselgångens övre kant. Syns den inte: ta överkanten på den lilla brosktappen framför öronöppningen.' },
+  or: { name: 'Ögonhålans nederkant', help: 'Benkanten rakt under pupillen. Känn efter med ett finger på dig själv och markera samma höjd i bilden.' },
+};
+
+export const POINTS = {
+  n: { name: 'Näsrot', help: 'Den djupaste punkten i svackan mellan pannan och näsryggen.' },
+  pn: { name: 'Nästipp', help: 'Näsans främsta punkt.' },
+  cm: { name: 'Näspelare', help: 'Mitt på näsans undersida, mellan tippen och näsbasen. Den ger nasolabialvinkeln rätt riktning.' },
+  sn: { name: 'Näsbas', help: 'Hörnet där näsans undersida möter överläppen.' },
+  ls: { name: 'Överläpp', help: 'Överläppens främsta punkt.' },
+  li: { name: 'Underläpp', help: 'Underläppens främsta punkt.' },
+  sm: { name: 'Hakveck', help: 'Den djupaste punkten i vecket under underläppen.' },
+  pog: { name: 'Haktipp', help: 'Hakans främsta punkt.' },
+  co: { name: 'Hornhinna', help: 'Ögats främre yta sedd från sidan. Inte ögonfransarna eller ögonlocket.' },
+  ch: { name: 'Kindens framkant', help: 'Kindens mest framträdande punkt rakt nedanför ögat, vid ögonhålans nederkant.' },
+};
+
+export const GROUPS = {
+  bl: 'Barcelona Line', tvl: 'TVL', eline: 'E-line', nla: 'Nasolabialvinkel', vector: 'Orbital vector',
+};
+
+const ROW = {
+  blSn: 'Näsbas', blLs: 'Överläpp', blPog: 'Haktipp',
+  tvlLs: 'Överläpp', tvlLi: 'Underläpp', tvlPog: 'Haktipp',
+  eLs: 'Överläpp', eLi: 'Underläpp', nla: 'Vinkel', vector: 'Kind mot hornhinna',
+};
+
+const verdict = (key, c) => {
+  if (!c) return '';
+  if (c === 'in') return 'inom riktvärdet';
+  if (c === 'edge') return 'gränsfall';
+  if (key === 'nla') return c === 'low' ? 'mindre än riktvärdet' : 'större än riktvärdet';
+  return c === 'low' ? 'längre bak än riktvärdet' : 'längre fram än riktvärdet';
+};
+
+const place = (v, err, what, line) => (Math.abs(v) <= Math.max(1, err)
+  ? `${what} ligger ungefär på ${line}.`
+  : `${what} ligger cirka ${plain(v)} mm ${v < 0 ? 'bakom' : 'framför'} ${line}.`);
+
+// Returnerar { lead, about, rows, warn[], notes[] } för en linje.
+export function explain(group, a) {
+  const { v, err, cmp } = a;
+  const row = (k) => ({ key: k, label: ROW[k], value: v[k], err: err[k], ref: REF[k] || null, cmp: cmp[k], verdict: verdict(k, cmp[k]), unit: k === 'nla' ? '°' : ' mm' });
+  const neg = a.vector === 'negative';
+
+  if (group === 'bl') return {
+    lead: place(v.blPog, err.blPog, 'Hakan', 'linjen från näsroten'),
+    about: 'Lodlinje från näsroten. Visar hur käkarna ligger i förhållande till övre ansiktet.',
+    rows: ['blSn', 'blLs', 'blPog'].map(row),
+    warn: neg ? ['Din orbital vector är negativ. Då kan hela mellanansiktet ligga långt bak, och linjen från näsroten räcker inte för att bedöma käkarna. Be om en bedömning av överkäken för sig.'] : [],
+    notes: [
+      'Linjen är framtagen för överkäkens framtänder. I valideringsstudien från 2023 fick profiler med tänderna 0–4 mm framför linjen bäst betyg. Tänderna syns inte på ett foto, så här ser du bara mjukdelarna.',
+      'För hakan finns en äldre tumregel med samma linje: hakan på linjen eller strax bakom.',
+    ],
+  };
+
+  if (group === 'tvl') return {
+    lead: cmp.tvlPog === 'in' ? 'Hakan ligger inom riktvärdet i förhållande till näsbasen.'
+      : cmp.tvlPog === 'edge' ? 'Hakan ligger nära gränsen för riktvärdet. Osäkerheten är för stor för att säga mer.'
+        : `Hakan ligger ${cmp.tvlPog === 'low' ? 'längre bak' : 'längre fram'} än riktvärdet i förhållande till näsbasen.`,
+    about: 'Lodlinje från näsbasen. Visar läppstöd och hakans läge under näsan.',
+    rows: ['tvlLs', 'tvlLi', 'tvlPog'].map(row),
+    warn: neg ? ['Ligger överkäken långt bak följer näsbasen och den här linjen med. Då kan en tillbakadragen haka se normal ut. Din negativa orbital vector gör det värt att kontrollera.'] : [],
+    notes: ['Läpparnas läge beror på tändernas lutning, läpparnas tjocklek och om du var avslappnad. Fotot kan inte skilja dem åt. Det kräver en sidoröntgen.'],
+  };
+
+  if (group === 'eline') {
+    const warn = [];
+    if (a.eBiasNose) warn.push(`Näsan sticker ut cirka ${plain(v.nose)} mm från näsbasen, mer än riktvärdet ${REF.nose[0]}–${REF.nose[1]} mm. Det för linjen framåt, så läpparna ser mer tillbakadragna ut än de är.`);
+    if (a.eBiasNoseSmall) warn.push(`Näsan sticker ut cirka ${plain(v.nose)} mm från näsbasen, mindre än riktvärdet ${REF.nose[0]}–${REF.nose[1]} mm. Det för linjen bakåt, så läpparna ser mer framträdande ut än de är.`);
+    if (a.eBiasChin === 'back') warn.push('Hakan ligger långt bak. Då lutar linjen bakåt nedtill och läpparna ser mer framträdande ut.');
+    if (a.eBiasChin === 'front') warn.push('Hakan ligger långt fram. Då lutar linjen framåt nedtill och läpparna ser mer tillbakadragna ut.');
+    if (a.eBiasLips) warn.push('Läpparna ligger långt fram från näsbasen räknat. Avståndet till E-line kan då bero på utåtlutande tänder snarare än på näsa och haka.');
+    return {
+      lead: place(v.eLi, err.eLi, 'Underläppen', 'linjen mellan nästipp och haktipp'),
+      about: 'Linje från nästipp till haktipp. Visar läpparna i förhållande till näsa och haka.',
+      rows: ['eLs', 'eLi'].map(row),
+      warn,
+      notes: ['Riktvärdena kommer från vita vuxna. I många andra grupper är det vanligt att läpparna ligger närmare eller framför linjen, och avståndet ökar under tonåren när näsan växer.'],
+    };
+  }
+
+  if (group === 'nla') return {
+    lead: `Vinkeln är cirka ${plain(v.nla)}°, ${cmp.nla === 'edge' ? 'nära gränsen för riktvärdet' : verdict('nla', cmp.nla)}.`,
+    about: 'Vinkeln mellan näsans undersida och överläppen.',
+    rows: [row('nla')],
+    warn: [],
+    notes: ['En stor vinkel kan bero på en uppåtriktad nästipp eller på litet läppstöd, en liten vinkel på det omvända. Titta på TVL för att se om det är läppen som avviker.'],
+  };
+
+  if (a.vector === 'unknown') return {
+    lead: 'Sätt punkterna för hornhinnan och kinden först.',
+    about: 'Lodlinje genom hornhinnan. Visar om kinden under ögat ligger framför eller bakom ögat.',
+    rows: [], warn: [], todo: 'co',
+    notes: ['De två punkterna ligger inne i ansiktet och går inte att hitta automatiskt. Vektorn påverkar hur Barcelona Line och TVL ska läsas, så den är värd att ta med.'],
+  };
+
+  return {
+    lead: a.vector === 'negative' ? `Kinden ligger cirka ${plain(v.vector)} mm bakom hornhinnan: negativ vektor.`
+      : a.vector === 'positive' ? `Kinden ligger cirka ${plain(v.vector)} mm framför hornhinnan: positiv vektor.`
+        : 'Kinden och hornhinnan ligger ungefär i linje: neutral vektor.',
+    about: 'Lodlinje genom hornhinnan. Visar om kinden under ögat ligger framför eller bakom ögat.',
+    rows: [row('vector')],
+    warn: neg ? ['En negativ vektor kan betyda att mellanansiktet ligger långt bak, men också att ögat är framträdande. Läs därför Barcelona Line och TVL med försiktighet.'] : [],
+    notes: ['Både hornhinnan och kinden ligger inne i bilden och är svåra att hitta automatiskt. Kontrollera de två punkterna extra noga.'],
+  };
+}
+
+export function posture(a) {
+  const p = Math.abs(a.pitch);
+  if (p < 2) return 'Skallen var nästan vågrät i originalbilden.';
+  const shift = Math.abs(a.postureShift);
+  return `Huvudet lutade ${plain(p)}° ${a.pitch > 0 ? 'bakåt' : 'framåt'} i originalbilden. Utan vågrätning hade hakan sett ut att ligga ${plain(shift)} mm längre ${a.postureShift > 0 ? 'fram' : 'bak'}.${a.levelKnown ? '' : ' Det gäller om kameran hölls rakt.'}`;
+}
+
+export const CONTEXT = {
+  grow: 'Jag växer fortfarande',
+  bite: 'Besvär med bettet',
+  tmj: 'Ont eller knäppningar i käken',
+  breath: 'Andas med munnen eller sover dåligt',
+  prev: 'Har haft tandställning',
+  worry: 'Tänker mycket på mitt utseende',
+};
+
+// Frågor utifrån mätningen och det användaren själv kryssat i. Viktigast först.
+export function questions(a, ctx) {
+  const { v, cmp } = a, q = [];
+  const add = (id, text) => q.push({ id, text });
+  if (a.postureMatters) add('posture', `På mitt foto lutade huvudet ${plain(a.pitch)}° ${a.pitch > 0 ? 'bakåt' : 'framåt'}. Kan jag ha vant mig vid den hållningen på grund av käkarna eller andningen?`);
+  if (a.vector === 'negative') add('vector', 'Fotot antyder att mellanansiktet kan ligga långt bak. Behöver överkäken bedömas för sig, och hur görs det?');
+  if (cmp.tvlPog === 'low') add('chin', 'Hakan hamnar längre bak än riktvärdet. Beror det på underkäkens längd, på hakan i sig eller på att käken är roterad bakåt?');
+  if (cmp.tvlPog === 'high') add('chin', 'Hakan hamnar längre fram än riktvärdet. Beror det på underkäken, eller på att överkäken ligger långt bak?');
+  if (cmp.tvlLs === 'high' || cmp.tvlLi === 'high') add('lips', 'Läpparna ligger långt fram. Hur mycket beror på tändernas lutning, och vad händer med läpparna om tänderna flyttas?');
+  else if (cmp.tvlLs === 'low') add('lips', 'Överläppen ligger långt bak. Kan en behandling som drar in framtänderna minska läppstödet ytterligare?');
+  if (cmp.nla === 'low' || cmp.nla === 'high') add('nla', `Nasolabialvinkeln är cirka ${plain(v.nla)}°. Är det näsan eller överläppen som ger den vinkeln?`);
+  if (a.eBiasNose || a.eBiasNoseSmall) add('eline', 'E-line påverkas av näsans storlek. Vilken analys använder ni för läpparna i mitt fall?');
+  if (ctx.bite) add('bite', 'Hur hänger mina besvär med bettet ihop med profilen? Går det att behandla det ena utan det andra?');
+  if (ctx.tmj) add('tmj', 'Jag har besvär från käklederna. Hur påverkar det vilka behandlingar som passar?');
+  if (ctx.breath) add('breath', 'Jag andas med munnen eller sover dåligt. Bör det utredas innan ni planerar något för käkarna?');
+  if (ctx.grow) add('grow', 'Jag växer fortfarande. Hur påverkar det när en behandling är lämplig, och kan profilen ändras av sig själv?');
+  if (ctx.prev) add('prev', 'Jag har haft tandställning. Har den påverkat läpparnas läge, och vad går att göra nu?');
+  if (ctx.worry) add('worry', 'Utseendet tar mycket av min tid och energi. Vad kan en behandling rimligen ändra, och vilket stöd finns vid sidan av?');
+  add('nhp', 'Hur ser min profil ut när ni mäter i naturlig huvudhållning och med röntgen, jämfört med det här kortet?');
+  add('options', 'Vilka alternativ finns, inklusive att inte göra något, och vilka är riskerna med varje?');
+  return q;
+}
+
+export const SOURCES = [
+  'TVL och nasolabialvinkel: Arnett m.fl., Am J Orthod Dentofacial Orthop 1999 (46 vita modeller).',
+  'Barcelona Line: Hernández-Alfaro m.fl., Br J Oral Maxillofac Surg 2023.',
+  'E-line: Ricketts. Orbital vector: Jelks och Jelks. Huvudhållning: Madsen m.fl., Eur J Orthod 2008.',
+];

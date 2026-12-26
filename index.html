@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Sidoprofil</title>
+<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You pick a profile photo, level it to the skull, adjust ten landmarks, read reference lines and angles, try three limited sliders and save a consultation card as PDF. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
+<!--pwa-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<!--/pwa-->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3a99f">
+<meta name="description" content="Förstå din sidoprofil inför ett besök hos tandreglerare eller käkkirurg. Allt räknas ut på din egen enhet.">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-step="start">
+
+<header>
+  <button id="home" type="button">Sidoprofil</button>
+  <nav aria-label="Steg"><ol id="steps"></ol></nav>
+  <!--share-->
+</header>
+
+<main>
+  <section id="view" aria-label="Bild">
+    <canvas id="stage" tabindex="0" aria-label="Profilbild. Dra för att flytta den valda punkten, eller använd piltangenterna."></canvas>
+    <button id="refit" type="button" hidden>Återställ zoom</button>
+    <button id="undo" type="button" hidden>Ångra</button>
+    <button id="compare" type="button" hidden>Håll för original</button>
+  </section>
+
+  <div id="panel">
+
+    <section data-for="start" class="hero">
+      <div class="pic"><canvas id="hero" role="img" aria-label="Tecknad sidoprofil med referenslinjer från näsroten, näsbasen och mellan nästipp och haka"></canvas></div>
+      <div class="say">
+        <h1>Förstå din sidoprofil inför konsultationen</h1>
+        <p>Se hur näsa, läppar och haka förhåller sig till de linjer som tandreglerare och käkkirurger använder. Ta med mått och frågor på ett kort.</p>
+        <div class="act">
+          <button class="main" id="go-photo" type="button">Börja med ett foto</button>
+          <button id="go-demo" type="button">Prova med exempelbild</button>
+        </div>
+        <p class="fine">Bilden stannar på din enhet och försvinner när du stänger sidan. Appen ställer ingen diagnos, sätter inga betyg och förutsäger inget operationsresultat.</p>
+      </div>
+    </section>
+
+    <section data-for="photo">
+      <h2>Ta en rättvis sidobild</h2>
+      <svg id="setup" viewBox="0 0 360 132" role="img" aria-label="Kameran i ögonhöjd, 1,5 till 2 meter från personen som står i ren sidoprofil mot en slät vägg">
+        <rect class="floor" x="0" y="118" width="360" height="14"/>
+        <g class="dev"><path d="M42 118 58 62M74 118 58 62M58 118V62"/><rect x="49" y="28" width="18" height="36" rx="3"/><circle cx="62" cy="35" r="2.4"/></g>
+        <path class="ray" d="M72 38H284"/>
+        <path class="dim" d="M58 100H300M58 95v10M300 95v10"/>
+        <text x="179" y="92" text-anchor="middle">1,5–2 meter</text>
+        <text x="179" y="30" text-anchor="middle">Kameran i ögonhöjd</text>
+        <g class="man"><path d="M279 118c0-26 6-38 14-42-1-4-2-7-2-10-9-5-13-14-12-25 1-14 11-23 24-23 14 0 24 10 24 25 0 10-4 17-9 22 0 5 1 9 3 12 9 5 13 18 13 41z"/><circle class="eye" cx="303" cy="39" r="2.4"/></g>
+      </svg>
+      <ol class="tips">
+        <li><b>Backa 1,5–2 meter och zooma in 2–3×.</b> Avståndet tar bort vidvinkelfelet som gör näsan för stor. Zoomen gör bara att ansiktet fyller bilden.</li>
+        <li><b>Låt någon annan fota, eller använd stativ.</b> En selfie på armlängds avstånd ger fel proportioner.</li>
+        <li><b>Stå i ren sidoprofil mot en slät vägg.</b> Bara ett ögonbryn ska synas. Dra undan håret från öra, panna och käke och ta av glasögon.</li>
+        <li><b>Titta rakt fram, bit ihop lätt och slappna av i läpparna.</b></li>
+      </ol>
+      <p id="photo-msg" class="note" role="status" hidden></p>
+      <div class="act">
+        <button class="main" id="use-camera" type="button">Öppna kameran</button>
+        <label class="btn" id="pick-label">Välj en bild<input id="file" type="file" accept="image/*"></label>
+        <button id="demo2" type="button">Använd exempelbilden</button>
+      </div>
+    </section>
+
+    <section data-for="level">
+      <h2>Vågräta mot skallen</h2>
+      <p id="tilt" class="big" role="status"></p>
+      <div id="calib" class="picks"></div>
+      <p id="calib-help" class="help"></p>
+      <div class="nudge" data-nudge></div>
+      <p id="photo-note" class="note" hidden></p>
+      <p>Lutar huvudet bakåt ser hakan längre fram ut än den är. Med de två punkterna räknar appen från skallen i stället för från din hållning.</p>
+    </section>
+
+    <section data-for="points">
+      <h2>Finjustera punkterna</h2>
+      <p id="found" role="status"></p>
+      <p class="help"><b id="pt-name"></b><br><span id="pt-help"></span></p>
+      <div class="act"><button id="next-pt" type="button">Nästa punkt</button><div class="nudge" data-nudge></div></div>
+      <div id="picks" class="picks"></div>
+      <p class="fine">Dra var som helst på bilden så följer den valda punkten med. Nyp för att zooma.</p>
+    </section>
+
+    <section data-for="analysis">
+      <h2 class="vh">Linjer och vinklar</h2>
+      <div id="tabs" class="tabs" role="tablist" aria-label="Linje"></div>
+      <div id="result" role="tabpanel"></div>
+      <div class="box">
+        <h3>Hållningens betydelse</h3>
+        <p id="posture"></p>
+        <div class="seg" role="group" aria-label="Huvudets läge">
+          <button type="button" id="pose-lvl" aria-pressed="true">Vågrät skalle</button>
+          <button type="button" id="pose-raw" aria-pressed="false">Som på fotot</button>
+        </div>
+      </div>
+      <div class="box">
+        <h3>Skala</h3>
+        <label for="face-mm">Avstånd näsrot–haktipp i mm, mätt med linjal på dig själv</label>
+        <input id="face-mm" type="number" inputmode="numeric" min="80" max="150" placeholder="117 (schablon)">
+        <p class="fine">Utan eget mått räknar appen med 117 mm. Det kan göra millimetervärdena cirka 10 % fel. Vinkeln påverkas inte.</p>
+      </div>
+      <details>
+        <summary>Hur säkra är måtten?</summary>
+        <p>Talet efter ± visar hur mycket måttet ändras om punkterna sitter 1 mm snett och vågrätningen är 2° fel. ”Inom” eller ”utanför” skrivs bara ut när osäkerheten tillåter det, annars står det ”gränsfall”.</p>
+        <p>Linjen öra–ögonhåla (Frankfurtplanet) skiljer sig dessutom från naturlig huvudhållning. I en studie av 57 patienter var spridningen 4,6° (standardavvikelse). Det motsvarar ungefär 9 mm vid hakan, så vården mäter om i naturlig huvudhållning.</p>
+        <p>Riktvärdena kommer från små grupper vuxna med vit bakgrund. Att ligga utanför dem är inte ett fel.</p>
+      </details>
+    </section>
+
+    <section data-for="morph">
+      <h2>Testa tre förändringar</h2>
+      <p>Allt ovanför näsbasen är låst. Reglagen flyttar bilden i sidled och visar geometri, inte hur en behandling skulle bli.</p>
+      <div id="sliders"></div>
+      <button id="reset" type="button">Nollställ</button>
+      <dl id="delta"></dl>
+      <p class="fine">Mjukdelar följer sällan tänder och ben fullt ut, och en operation flyttar oftast käken även i höjdled. Be läkaren visa en riktig planering.</p>
+    </section>
+
+    <section data-for="card">
+      <h2>Kortet till konsultationen</h2>
+      <div class="cols">
+        <div class="form">
+          <fieldset id="ctx"><legend>Stämmer något av detta? Då läggs en fråga till.</legend></fieldset>
+          <fieldset id="qs"><legend>Frågor på kortet</legend></fieldset>
+          <label for="notes">Egna anteckningar</label>
+          <textarea id="notes" rows="3" maxlength="600" placeholder="Till exempel vad du själv störs av, eller tidigare behandlingar"></textarea>
+          <label class="tick" id="morph-tick"><input type="checkbox" id="with-morph"><span>Ta med bilden från reglagen</span></label>
+        </div>
+        <div class="out">
+          <div class="act">
+            <button class="main" id="save-pdf" type="button">Spara PDF</button>
+            <button id="save-png" type="button">Spara bild</button>
+          </div>
+          <p id="save-msg" class="note" role="status" hidden></p>
+          <canvas id="sheet" role="img" aria-label="Förhandsvisning av kortet"></canvas>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <button id="back" type="button">Tillbaka</button>
+  <button id="next" class="main" type="button">Vidare</button>
+</footer>
+
+<dialog id="camera" aria-label="Kamera">
+  <video id="cam-video" playsinline muted></video>
+  <svg class="frame" viewBox="0 0 300 400" aria-hidden="true"><path d="M84 368C88 330 85 305 75 282C9 230 9 130 71 74C121 32 209 40 248 98L259 119 265 139 266 152 262 164 259 172 262 184 270 199 279 215 286 225 290 231 288 237 277 241 267 244 267 250 271 261 263 268 266 276 254 288 255 308 242 324 210 331 196 342 192 368"/></svg>
+  <div id="cam-level" aria-hidden="true"><i></i><i id="cam-bubble"></i></div>
+  <p id="cam-count" aria-live="assertive"></p>
+  <p id="cam-msg" role="status"></p>
+  <div id="cam-zoom" role="group" aria-label="Zoom"></div>
+  <div class="cam-bar">
+    <button type="button" id="cam-close">Stäng</button>
+    <button type="button" id="cam-timer">10 s</button>
+    <button type="button" id="cam-shoot" aria-label="Ta bild"></button>
+    <button type="button" id="cam-flip">Byt kamera</button>
+  </div>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
