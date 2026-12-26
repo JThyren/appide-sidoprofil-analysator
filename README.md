@@ -35,7 +35,7 @@ Taket är 3 miljoner ytor. Bilder större än 4096 px förminskas.
 | `js/detect.js` | Hittar profilens kontur och föreslår punkter |
 | `js/sides.js` | Höger och vänster sida, skillnaden mellan dem |
 | `js/sclera.js` | Jämför undervita i avslappnad och rak bild |
-| `js/morph.js` | De tre reglagen och låsningen av övre ansiktet |
+| `js/morph.js` | Reglagen för näsa, läpp, käke och hakveck, och låsningen av resten |
 | `js/text.js` | All förklarande text, varningar och frågor till läkaren |
 | `js/overlay.js`, `js/stage.js` | Linjer, punkter, förstoringsglas och zoom |
 | `js/camera.js`, `js/exif.js` | Guidad fotografering, vattenpass, brännvidd |

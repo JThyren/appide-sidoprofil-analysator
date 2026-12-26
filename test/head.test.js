@@ -55,6 +55,7 @@ test('reglagen flyttar det de ska och låser panna, ögon och öron', () => {
   for (const key of H.KEYS) for (const [name, p] of [['panna', [0, 60, 100]], ['öga', [31, 14, 82]], ['höger öga', [-31, 14, 82]], ['ögonbryn', [30, 32, 85]], ['öra', [-80, 5, -8]]]) assert.equal(len(f[key](...p)), 0, `${key} rör ${name}`);
   assert.ok(Math.abs(f.jaw(...known.pog)[2] - 1) < 0.05); assert.ok(Math.abs(f.shift(...known.pog)[0] - 1) < 0.05); assert.ok(f.jaw(...known.ls)[2] < 0.05);
   assert.ok(f.cheekR(...known.zyR)[0] < -0.4 && f.cheekL(...known.zyL)[0] > 0.4); assert.equal(len(f.cheekR(...known.zyL)), 0); assert.ok(f.angleL(...known.goL)[0] > 0.8);
+  assert.ok(Math.abs(f.nose(...known.pn)[2] - 1) < 0.01); for (const id of ['n', 'sn', 'ls', 'coR', 'chL', 'zyR']) assert.equal(len(f.nose(...known[id])), 0, id);
   // Ingen skarp kant på kinden när käken flyttas: grannar i höjdled får nästan samma förskjutning.
   for (let y = -20; y > -110; y -= 1) assert.ok(Math.abs(f.jaw(48, y, 60)[2] - f.jaw(48, y - 1, 60)[2]) < 0.05, `y ${y}`);
 });

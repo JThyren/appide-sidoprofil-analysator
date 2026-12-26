@@ -238,6 +238,7 @@ export const planeOf = (T) => ({ x: T.r[0], at: back(T, [0, 0, 0]) });
 export function measure3(m) {
   const q = (p) => ({ x: p[2], y: -p[1] });
   return {
+    nose: m.pn[2] - m.sn[2],
     blPog: m.pog[2] - m.n[2], tvlLs: m.ls[2] - m.sn[2], tvlPog: m.pog[2] - m.sn[2],
     eLi: aheadOfLine(q(m.li), q(m.pn), q(m.pog), 1),
     vectorR: m.chR[2] - m.coR[2], vectorL: m.chL[2] - m.coL[2],
@@ -260,17 +261,17 @@ export const scaleFix = (length, own) => (length >= 85 && length <= 150 ? 1 : (o
 
 // ---------- Reglage ----------
 
-export const MID_SLIDERS = ['jaw', 'shift', 'upper', 'fold'];
+export const MID_SLIDERS = ['nose', 'jaw', 'shift', 'upper', 'fold'];
 export const PAIR_SLIDERS = ['cheek', 'under', 'angle'];
-export const LIMITS3 = { jaw: [-10, 10], shift: [-8, 8], upper: [-6, 6], fold: [-4, 4], cheek: [-6, 6], under: [-5, 5], angle: [-6, 6] };
+export const LIMITS3 = { nose: [-6, 6], jaw: [-10, 10], shift: [-8, 8], upper: [-6, 6], fold: [-4, 4], cheek: [-6, 6], under: [-5, 5], angle: [-6, 6] };
 export const KEYS = [...MID_SLIDERS, ...PAIR_SLIDERS.flatMap((k) => [`${k}R`, `${k}L`])];
 export const still = () => Object.fromEntries(KEYS.map((k) => [k, 0]));
 
 // Förskjutning per mm reglage i punkten (x, y, z). Käke, läpp och veck följer samma regler som i
-// fotot (morph.js), så allt ovanför näsbasen är låst för dem. Kindreglagen rör aldrig ögat.
+// fotot (morph.js), så de rör sig bara under näsbasen och näsan bara ovanför. Kindreglagen rör aldrig ögat.
 export function makeFields(m) {
   const q = (p) => ({ x: p[2], y: -p[1] }), U = faceLength(m), k = U / 108;
-  const f = makeField({ sn: q(m.sn), ls: q(m.ls), li: q(m.li), sm: q(m.sm), pog: q(m.pog) }, q(mid(m.porR, m.porL)), 1, U);
+  const f = makeField({ n: q(m.n), pn: q(m.pn), sn: q(m.sn), ls: q(m.ls), li: q(m.li), sm: q(m.sm), pog: q(m.pog) }, q(mid(m.porR, m.porL)), 1, U);
   const w2 = (id, y, z) => { const a = f.wy[id](-y); return a && a * f.wx[id](z); };
   // Vid läpparna delar sig rörelsen i munspringan. Ute på kinden finns ingen springa, så där
   // sträcks huden ut mjukt från näsbasen till hakvecket.
@@ -282,6 +283,7 @@ export function makeFields(m) {
   const lat = (x, a, b) => 1 - S(a * k, b * k, Math.abs(x));
   const bump = (c, R) => (x, y, z) => { const t = ((x - c[0]) ** 2 + (y - c[1]) ** 2 + (z - c[2]) ** 2) / (R * k) ** 2; return t >= 1 ? 0 : (1 - t) ** 2; };
   const out = {
+    nose: (x, y, z) => [0, 0, w2('nose', y, z) * lat(x - m.pn[0], 9, 25)],
     jaw: (x, y, z) => [0, 0, jaw(x, y, z)],
     shift: (x, y, z) => [jaw(x, y, z), 0, 0],
     upper: (x, y, z) => [0, 0, w2('upper', y, z) * lat(x - m.ls[0], 20, 42)],

@@ -72,6 +72,7 @@ test('reglagen låser övre ansiktet och varandra', () => {
     const f = d > 0 ? (p) => p : mirror, p = mapAll(pts, f), U = faceLengthPx(pts), F = makeField(p, f(por), d, U);
     const go = (amt, q) => d * (displace(F, { upper: 0, jaw: 0, fold: 0, ...amt }, q).x - q.x);
     for (const amt of [{ upper: 6 }, { jaw: 10 }, { fold: 4 }]) for (const k of ['n', 'pn', 'cm', 'sn', 'co', 'ch']) near(go(amt, p[k]), 0);
+    near(go({ nose: 5 }, p.pn), 5); for (const k of ['n', 'sn', 'co', 'ch', 'ls', 'li', 'pog']) near(go({ nose: 6 }, p[k]), 0);
     near(go({ upper: 5 }, p.ls), 5); near(go({ upper: 5 }, p.li), 0); near(go({ upper: 5 }, p.pog), 0);
     near(go({ jaw: 8 }, p.pog), 8); near(go({ jaw: 8 }, p.sm), 8); near(go({ jaw: 8 }, p.li), 8); near(go({ jaw: 8 }, p.ls), 0);
     near(go({ fold: 3 }, p.sm), -3); near(go({ fold: 3 }, p.pog), 0); near(go({ fold: 3 }, p.li), 0);
@@ -80,8 +81,8 @@ test('reglagen låser övre ansiktet och varandra', () => {
 
 test('förvrängningen viker sig aldrig, ens med alla reglage i botten', () => {
   const F = makeField(pts, por, 1, faceLengthPx(pts));
-  for (const u of [-7, 7]) for (const j of [-11, 11]) for (const v of [-4.5, 4.5]) for (let y = 30; y < 160; y += 2) {
+  for (const u of [-7, 7]) for (const j of [-11, 11]) for (const v of [-4.5, 4.5]) for (const s of [-7, 7]) for (let y = -40; y < 160; y += 2) {
     let last = -Infinity;
-    for (let x = -100; x < 260; x += 1) { const q = displace(F, { upper: u, jaw: j, fold: v }, { x, y }).x; assert.ok(q > last, `vikning vid ${x},${y}`); last = q; }
+    for (let x = -100; x < 260; x += 1) { const q = displace(F, { nose: s, upper: u, jaw: j, fold: v }, { x, y }).x; assert.ok(q > last, `vikning vid ${x},${y}`); last = q; }
   }
 });

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Sidoprofil</title>
-<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You add one photo of the right side and one of the left, level each to the skull, adjust ten landmarks, read reference lines and angles, try three limited sliders per side, compare both sides and save a consultation card as PDF. Also opens 3D head scans (OBJ, GLB, PLY, STL) with movable light, contour lines, shape sliders and an asymmetry map. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
+<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You add one photo of the right side and one of the left, level each to the skull, adjust ten landmarks, read reference lines and angles, try four limited sliders (nose, upper lip, jaw, chin fold) per side, compare both sides and save a consultation card as PDF. Also opens 3D head scans (OBJ, GLB, PLY, STL) with movable light, contour lines, shape sliders and an asymmetry map. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
 <!--pwa-->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
@@ -151,7 +151,7 @@
         <h3>Kind och käkvinkel</h3>
         <div class="seg" role="group" aria-label="Sida"><button type="button" id="side-R">Höger</button><button type="button" id="side-both">Båda</button><button type="button" id="side-L">Vänster</button></div>
         <div id="pair3" class="slides"></div>
-        <h3>Käke, läpp och haka</h3>
+        <h3>Näsa, läpp och käke</h3>
         <div id="mid3" class="slides"></div>
         <div class="act"><button id="reset3" type="button">Nollställ</button></div>
         <h3>Måtten före och efter</h3>
@@ -237,8 +237,8 @@
     </section>
 
     <section data-for="morph">
-      <h2>Testa tre förändringar</h2>
-      <p>Varje sida har egna reglage. Allt ovanför näsbasen är låst. Reglagen flyttar bilden i sidled och visar geometri, inte hur en behandling skulle bli.</p>
+      <h2>Testa förändringar</h2>
+      <p>Varje sida har egna reglage. Du kan ändra näsa, läpp och haka samtidigt. Panna och ögon är låsta. Reglagen flyttar bilden i sidled och visar geometri, inte hur en behandling skulle bli.</p>
       <h3>Referenslinjer</h3>
       <div id="lines" class="picks" role="group" aria-label="Referenslinjer"></div>
       <p class="fine">Välj en eller flera. Med en enda linje står måtten i bilden, annars bara i listan under reglagen.</p>

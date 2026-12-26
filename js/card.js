@@ -187,9 +187,9 @@ export function layoutCard(d, c) {
 
   let cols = [R], heads = [];
   const row = (label, cells) => {
-    d.line(M, y, R, y, RULE); y += 13;
+    d.line(M, y, R, y, RULE); y += 10.5;
     d.text(label, M, y, 10, { color: INK });
-    cells.forEach((t, i) => right(t, cells.length === 1 ? R : cols[i], y, 10, { bold: t !== SAME, color: t === SAME ? SOFT : INK })); y += 5;
+    cells.forEach((t, i) => right(t, cells.length === 1 ? R : cols[i], y, 10, { bold: t !== SAME, color: t === SAME ? SOFT : INK })); y += 3.5;
   };
   const section = (title) => { y += 12; d.text(title, M, y, 11, { bold: true, color: INK }); heads.forEach((t, i) => right(t, cols[i], y, 9, { color: SOFT })); y += 6; };
 
@@ -203,7 +203,7 @@ export function layoutCard(d, c) {
     y = shots(c.scan.before, 88, 'Original'); y = shots(c.scan.after, y, 'Med ändringar. Den blå linjen är originalets kontur') - 8;
     const { pair: p3, mid } = c.scan.changes; cols = [M + 390, R];
     if (p3.length) { heads = ['Höger', 'Vänster']; section('Kind och käkvinkel'); for (const [name, cells] of p3) row(name, cells); y += 6; }
-    heads = []; if (mid.length) { section('Käke, läpp och haka'); for (const [name, cells] of mid) row(name, cells); y += 6; }
+    heads = []; if (mid.length) { section('Näsa, läpp och käke'); for (const [name, cells] of mid) row(name, cells); y += 6; }
     const moved3 = c.scan.rows.filter((r) => r.changed);
     if (moved3.length) { section('Måtten före och efter'); for (const r of moved3) row(r.name, [r.text]); }
     d.line(M, y, R, y, RULE);

@@ -59,16 +59,17 @@ const ROW = {
 
 // Måtten med linjen utskriven, för tabeller där båda sidorna visas.
 export const FULL = {
-  blPog: 'Hakan mot Barcelona Line', tvlLs: 'Överläppen mot TVL', tvlLi: 'Underläppen mot TVL', tvlPog: 'Hakan mot TVL',
+  nose: 'Näsans längd från näsbasen', blPog: 'Hakan mot Barcelona Line', tvlLs: 'Överläppen mot TVL', tvlLi: 'Underläppen mot TVL', tvlPog: 'Hakan mot TVL',
   eLi: 'Underläppen mot E-line', nla: 'Nasolabialvinkel', vector: 'Kinden mot hornhinnan',
 };
 // Linjer som går att lägga på medan reglagen dras, och måtten som hör till var och en.
-export const LINE_KEYS = { bl: ['blLs', 'blPog'], tvl: ['tvlLs', 'tvlLi', 'tvlPog'], eline: ['eLs', 'eLi'], nla: ['nla'] };
+export const LINE_KEYS = { bl: ['blLs', 'blPog'], tvl: ['nose', 'tvlLs', 'tvlLi', 'tvlPog'], eline: ['nose', 'eLs', 'eLi'], nla: ['nla'] };
 export const lineLabel = (k) => ({ blLs: 'Överläppen mot Barcelona Line', eLs: 'Överläppen mot E-line' })[k] || FULL[k];
 export const DIFF_KEYS = ['blPog', 'tvlLs', 'tvlLi', 'tvlPog', 'nla', 'vector'];
-export const CHANGE_KEYS = ['blPog', 'tvlLs', 'eLi', 'nla'];
+export const CHANGE_KEYS = ['nose', 'blPog', 'tvlLs', 'eLi', 'nla'];
 
 export const SLIDERS = {
+  nose: ['Näsans längd framåt', 'Kortare', 'Längre'],
   upper: ['Överläpp och tandlutning', 'Bakåt', 'Framåt'],
   jaw: ['Underkäke och haka', 'Bakåt', 'Framåt'],
   fold: ['Hakveckets djup', 'Grundare', 'Djupare'],
@@ -181,6 +182,7 @@ export function changesText(list) {
   if (list.length === 1) return { lead: `Dina ändringar på ${SIDE[list[0].side].low} sida.`, body: '' };
   if (hit.length === 1) return { lead: `Du har bara ändrat ${SIDE[hit[0].side].low} sida.`, body: '' };
   if (sameAmt(list[0].amt, list[1].amt)) return { lead: 'Du har gjort samma ändringar på båda sidorna.', body: '' };
+  if (list[0].amt.jaw === list[1].amt.jaw) return { lead: 'Du har ändrat sidorna olika mycket.', body: 'Näsa, läpp och hakveck ligger mitt i ansiktet, så i verkligheten ändras de lika mycket sett från båda hållen.' };
   return { lead: 'Du har ändrat sidorna olika mycket.', body: 'Underkäken flyttas som ett stycke. Olika mycket på höger och vänster sida motsvarar att den vrids, och det måste planeras framifrån och med röntgen.' };
 }
 
@@ -205,13 +207,14 @@ export const SLIDERS3 = {
   cheek: ['Kindben', 'Plattare', 'Mer framträdande'],
   under: ['Under ögat', 'Bakåt', 'Framåt'],
   angle: ['Käkvinkel', 'Smalare', 'Bredare'],
+  nose: ['Näsans längd framåt', 'Kortare', 'Längre'],
   jaw: ['Underkäke och haka', 'Bakåt', 'Framåt'],
   shift: ['Underkäken i sidled', 'Åt höger', 'Åt vänster'],
   upper: ['Överläpp och tandlutning', 'Bakåt', 'Framåt'],
   fold: ['Hakveckets djup', 'Grundare', 'Djupare'],
 };
 export const MEASURES3 = {
-  blPog: 'Hakan mot Barcelona Line', tvlLs: 'Överläppen mot TVL', eLi: 'Underläppen mot E-line', chin: 'Hakan mot mittlinjen',
+  nose: 'Näsans längd från näsbasen', blPog: 'Hakan mot Barcelona Line', tvlLs: 'Överläppen mot TVL', eLi: 'Underläppen mot E-line', chin: 'Hakan mot mittlinjen',
   vectorR: 'Kinden mot hornhinnan, höger', vectorL: 'Kinden mot hornhinnan, vänster', zyW: 'Bredd över kindbenen', goW: 'Bredd över käkvinklarna',
 };
 export const ASYM3 = {
