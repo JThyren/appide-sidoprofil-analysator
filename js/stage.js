@@ -62,7 +62,10 @@ export class Stage {
     if (this.touch.size === 2) { this.drag = null; this.showLoupe = false; this.pinch = this.span(); return; }
     if (this.touch.size > 2) return;
     let hit = null;
-    if (this.scene.movable) {
+    const now = this.scene.points?.find((q) => q.id === this.scene.selected), near = now && apply(this.view, now.p);
+    // sticky: tätt sittande punkter. Den valda har företräde, och en osatt punkt kan sättas intill en annan.
+    if (this.scene.sticky && (!now || Math.hypot(near.x - p.x, near.y - p.y) < 30)) hit = now || null;
+    else if (this.scene.movable) {
       let bd = 30;
       for (const q of this.scene.points) { const s = apply(this.view, q.p), d = Math.hypot(s.x - p.x, s.y - p.y); if (d < bd) { bd = d; hit = q; } }
       if (hit && hit.id !== this.scene.selected) this.cb.select(hit.id);

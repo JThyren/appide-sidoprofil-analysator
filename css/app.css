@@ -43,10 +43,11 @@ main{display:flex;flex-direction:column;overflow:hidden}
 #view canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;outline-offset:-3px}
 #view button{position:absolute;min-height:40px;padding:6px 12px;font-size:14px;background:rgba(255,255,255,.92);color:#2b0f14;user-select:none;-webkit-user-select:none}
 #refit{left:10px;bottom:10px}#undo,#compare{right:10px;bottom:10px}
-[data-step=start] #view,[data-step=photo] #view,[data-step=card] #view{display:none}
+[data-step=start] #view,[data-step=photo] #view,[data-step=card] #view,[data-noimg] #view{display:none}
+.stack{display:grid;gap:14px}#eye-shots button:not([aria-pressed=true]){background:var(--tint)}
 #panel{flex:1;overflow-y:auto;overscroll-behavior:contain}
 #panel>section{display:none;padding:20px max(16px,env(safe-area-inset-right,0px)) 28px max(16px,env(safe-area-inset-left,0px));gap:14px;flex-direction:column;align-items:stretch}
-[data-step=start] [data-for=start],[data-step=photo] [data-for=photo],[data-step=level] [data-for=level],[data-step=points] [data-for=points],[data-step=analysis] [data-for=analysis],[data-step=morph] [data-for=morph],[data-step=card] [data-for=card]{display:flex!important}
+[data-step=start] [data-for=start],[data-step=photo] [data-for=photo],[data-step=level] [data-for=level],[data-step=points] [data-for=points],[data-step=analysis] [data-for=analysis],[data-step=morph] [data-for=morph],[data-step=sclera] [data-for=sclera],[data-step=card] [data-for=card]{display:flex!important}
 
 /* Start */
 #panel>.hero{padding:0;gap:0;min-height:100%;background:var(--wax)}
@@ -143,7 +144,8 @@ fieldset{border:0;margin:0;padding:0;display:grid;gap:2px}legend{font-weight:700
   main{flex-direction:row}
   #view{flex:1 1 56%}
   #panel{flex:0 0 clamp(330px,42%,500px)}
-  [data-step=start] #panel,[data-step=photo] #panel,[data-step=card] #panel{flex:1}
+  [data-step=start] #panel,[data-step=photo] #panel,[data-step=card] #panel,[data-noimg] #panel{flex:1}
+  [data-noimg] [data-for=sclera]{max-width:760px;margin:auto}
   #panel>section{padding:26px 26px 40px}
   .tabs{flex-wrap:wrap;margin-inline:0;padding-inline:0}
   #panel>.hero{flex-direction:row}

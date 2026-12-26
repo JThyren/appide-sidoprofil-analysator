@@ -20,6 +20,32 @@ export const POINTS = {
   ch: { name: 'Kindens framkant', help: 'Kindens mest framträdande punkt rakt nedanför ögat, vid ögonhålans nederkant.' },
 };
 
+export const EYE_POINTS = {
+  por: CALIB.por, or: CALIB.or,
+  iris: { name: 'Iris nederkant', help: 'Den lägsta synliga punkten på den färgade delen av ögat.' },
+  lid: { name: 'Undre ögonlockets kant', help: 'Ögonlockets kant rakt under iris. Syns ingen ögonvita däremellan sätter du punkten på samma ställe som irispunkten.' },
+};
+export const EYE_SHOTS = {
+  relaxed: { name: 'Avslappnad', help: 'Stå som du brukar och rätta inte till hållningen. Titta på en punkt i ögonhöjd. Fota från sidan med kameran rak.' },
+  level: { name: 'Rakt i ögonhöjd', help: 'Titta på samma punkt, men räta upp huvudet så att öronöppningen och ögonhålans nederkant hamnar i samma höjd. Samma avstånd och ljus.' },
+};
+
+const dec = (x) => x.toFixed(1).replace('.', ',');
+// Resultatet av jämförelsen. card: true om det hör hemma på konsultationskortet.
+export function scleraText(e, vector) {
+  if (!e || e.kind === 'missing') return null;
+  const { relaxed: a, level: b } = e, nums = `${dec(a.show)} mm avslappnad, ${dec(b.show)} mm med rak skalle`;
+  if (e.kind === 'notlevel') return { lead: `Skallen lutar ${plain(b.pitch)}° i den raka bilden. Ta om den.`, body: 'Öronpunkten och ögonhålans nederkant behöver ligga nästan i samma höjd, annars går bilderna inte att jämföra.', card: false };
+  if (e.kind === 'unclear') return { lead: 'Skillnaden är för liten för att avgöra.', body: `Undervita: ${nums}. Osäkerheten är minst ±${dec(Math.max(a.err, b.err))} mm. En skarpare bild kan hjälpa.`, card: false };
+  if (e.kind === 'none') return { lead: 'Ingen tydlig undervita i någon av bilderna.', body: `Undervita: ${nums}.`, card: false };
+  if (e.kind === 'posture') return { lead: 'Undervitan verkar bero på hållningen.', body: `Undervita: ${nums}. Huvudet lutar ${plain(e.tilt)}° mer nedåt i den avslappnade bilden. Då vrids ögat uppåt för att hålla blicken rak, och vitan under iris syns. Samma lutning får hakan att se mer tillbakadragen ut.`, card: true };
+  if (e.kind === 'gaze') return { lead: 'Undervitan syns bara i den avslappnade bilden, men huvudlutningen förklarar det inte.', body: `Undervita: ${nums}. Huvudet lutar ungefär lika i båda. Kontrollera att du tittade på samma punkt i ögonhöjd och var lika avslappnad i ansiktet.`, card: false };
+  const link = vector === 'negative' ? 'Det stämmer med din negativa orbital vector: ögonlocket kan ha mindre stöd av kinden.'
+    : vector === 'unknown' ? 'Sätt punkterna för hornhinnan och kinden för att se om det hänger ihop med orbital vector.'
+      : 'Din orbital vector är inte negativ, så det kan ha andra orsaker, till exempel ögonlockets spänst eller ögats form.';
+  return { lead: 'Undervitan finns kvar när skallen är rak.', body: `Undervita: ${nums}.${e.adds ? ' Hållningen gör den tydligare men förklarar den inte helt.' : ''} ${link}`, card: true };
+}
+
 export const GROUPS = {
   bl: 'Barcelona Line', tvl: 'TVL', eline: 'E-line', nla: 'Nasolabialvinkel', vector: 'Orbital vector',
 };
@@ -133,6 +159,8 @@ export function questions(a, ctx) {
   const add = (id, text) => q.push({ id, text });
   if (a.postureMatters) add('posture', `På mitt foto lutade huvudet ${plain(a.pitch)}° ${a.pitch > 0 ? 'bakåt' : 'framåt'}. Kan jag ha vant mig vid den hållningen på grund av käkarna eller andningen?`);
   if (a.vector === 'negative') add('vector', 'Fotot antyder att mellanansiktet kan ligga långt bak. Behöver överkäken bedömas för sig, och hur görs det?');
+  if (a.eye?.kind === 'posture') add('sclera', 'Ögonvitan under iris syns bara när jag lutar huvudet nedåt. Hur skiljer ni på hållning och mellanansiktets form när ni bedömer mig?');
+  if (a.eye?.kind === 'persists') add('sclera', a.vector === 'negative' ? 'Ögonvita syns under iris även med rak skalle. Kan det hänga ihop med att mellanansiktet ligger långt bak, eller bör en ögonläkare titta på det?' : 'Ögonvita syns under iris även med rak skalle. Vad kan det bero på, och bör en ögonläkare titta på det?');
   if (cmp.tvlPog === 'low') add('chin', 'Hakan hamnar längre bak än riktvärdet. Beror det på underkäkens längd, på hakan i sig eller på att käken är roterad bakåt?');
   if (cmp.tvlPog === 'high') add('chin', 'Hakan hamnar längre fram än riktvärdet. Beror det på underkäken, eller på att överkäken ligger långt bak?');
   if (cmp.tvlLs === 'high' || cmp.tvlLi === 'high') add('lips', 'Läpparna ligger långt fram. Hur mycket beror på tändernas lutning, och vad händer med läpparna om tänderna flyttas?');

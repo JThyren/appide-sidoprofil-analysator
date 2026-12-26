@@ -6,7 +6,8 @@ import { detect } from './detect.js';
 import { makeField, makeMorpher, morphPoints, displace, LIMITS } from './morph.js';
 import { Stage } from './stage.js';
 import { drawLines, makePen, COLORS, fmt, plain } from './overlay.js';
-import { CALIB, POINTS, GROUPS, CONTEXT, explain, posture, questions } from './text.js';
+import { compareSclera, complete, LEVEL_MAX } from './sclera.js';
+import { CALIB, POINTS, EYE_POINTS, EYE_SHOTS, scleraText, GROUPS, CONTEXT, explain, posture, questions } from './text.js';
 import { focal35 } from './exif.js';
 import { demoPhoto, drawHead, DEMO_TRUTH } from './demo.js';
 import { cameraPossible, openCamera } from './camera.js';
@@ -25,6 +26,7 @@ const fresh = () => ({
   calib: null, set: { por: false, or: false }, sel: 'por',
   pts: null, soft: {}, touched: new Set(), ok: new Set(), contour: null, key: '', quality: '',
   psel: 'n', group: 'bl', raw: false, faceMm: null,
+  eye: { shot: 'relaxed', sel: 'por', src: {}, pts: { relaxed: {}, level: {} } },
   amt: { upper: 0, jaw: 0, fold: 0 }, ctx: {}, off: new Set(), notes: '', withMorph: false, undo: [],
 });
 let S = fresh(), step = 'start', morph = null;
@@ -92,7 +94,9 @@ function levelled() {
 
 function result() {
   const f = frame();
-  return analyse({ lvl: mapPts(f.m), raw: mapPts(frame(true).m), dir: f.dir, faceMm: S.faceMm, pitch: headPitch(S.calib.por, S.calib.or), levelKnown: S.levelKnown, eyeChecked: !S.soft.co && !S.soft.ch });
+  const a = analyse({ lvl: mapPts(f.m), raw: mapPts(frame(true).m), dir: f.dir, faceMm: S.faceMm, pitch: headPitch(S.calib.por, S.calib.or), levelKnown: S.levelKnown, eyeChecked: !S.soft.co && !S.soft.ch });
+  a.eye = compareSclera(S.eye.pts.relaxed, S.eye.pts.level, f.L * a.mmPerPx);
+  return a;
 }
 
 // Utsnitt runt ansiktet, med plats för siffror framför profilen.
@@ -117,15 +121,17 @@ function findPoints() {
   if (!S.touched.size) S.psel = Object.keys(POINTS).find((id) => S.soft[id]) || 'n';
 }
 
-const snapshot = () => { S.undo.push(JSON.stringify({ calib: S.calib, set: S.set, pts: S.pts, soft: S.soft, touched: [...S.touched], ok: [...S.ok], key: S.key })); if (S.undo.length > 60) S.undo.shift(); };
+const snapshot = () => { S.undo.push(JSON.stringify({ calib: S.calib, set: S.set, pts: S.pts, soft: S.soft, touched: [...S.touched], ok: [...S.ok], key: S.key, eyePts: S.eye.pts })); if (S.undo.length > 60) S.undo.shift(); };
 function undo() {
   const u = S.undo.pop(); if (!u) return;
-  const o = JSON.parse(u);
+  const { eyePts, ...o } = JSON.parse(u);
+  S.eye.pts = eyePts;
   Object.assign(S, o, { touched: new Set(o.touched), ok: new Set(o.ok) });
   render();
 }
 
 function placePoint(id, w) {
+  if (step === 'sclera') { S.eye.pts[S.eye.shot][id] = { x: w.x, y: w.y }; return; }
   if (step === 'level') {
     const q = apply(invert(scene.m), w);
     S.calib[id] = { x: Math.max(0, Math.min(S.src.width, q.x)), y: Math.max(0, Math.min(S.src.height, q.y)) };
@@ -138,15 +144,21 @@ function placePoint(id, w) {
 
 let scene = null;
 const stage = new Stage($('stage'), {
-  select(id) { if (step === 'level') S.sel = id; else S.psel = id; render(); },
+  select(id) { if (step === 'sclera') S.eye.sel = id; else if (step === 'level') S.sel = id; else S.psel = id; render(); },
   begin() { snapshot(); },
   move(id, w) { placePoint(id, w); render(true); },
-  end(id) { if (step === 'level' && id === 'por' && !S.set.or) S.sel = 'or'; render(); },
+  end(id) {
+    if (step === 'sclera') {
+      // Hoppa till nästa osatta punkt, och zooma in på ögat när skallen är klar.
+      const p = S.eye.pts[S.eye.shot], next = Object.keys(EYE_POINTS).find((k) => !p[k]);
+      if (next) { pickEye(next); return; }
+    }
+    if (step === 'level' && id === 'por' && !S.set.or) S.sel = 'or'; render(); },
   nudge,
   moved(v) { $('refit').hidden = !v; },
 });
 function nudge(dx, dy) {
-  const id = step === 'level' ? S.sel : S.psel, q = scene.points.find((p) => p.id === id), s = 0.75 / stage.view[0];
+  const id = step === 'sclera' ? S.eye.sel : step === 'level' ? S.sel : S.psel, q = scene.points.find((p) => p.id === id), s = 0.75 / stage.view[0];
   if (!q) return;
   snapshot(); placePoint(id, { x: q.p.x + dx * s, y: q.p.y + dy * s }); render();
 }
@@ -168,6 +180,14 @@ function buildScene() {
         pen.line([{ x: 0, y: c.y }, { x: stage.w, y: c.y }], COLORS.level, { w: 1, dash: [4, 6], halo: 0.8 });
         pen.line([at(-t), at(t)], COLORS.bl);
       },
+    };
+  }
+  if (step === 'sclera') {
+    const E = S.eye, p = E.pts[E.shot];
+    return {
+      image: E.src[E.shot], m: [1, 0, 0, 1, 0, 0], movable: true, sticky: true, selected: E.sel,
+      points: Object.keys(EYE_POINTS).filter((id) => p[id]).map((id) => ({ id, p: p[id], label: EYE_POINTS[id].name })),
+      overlay(g, view) { if (p.por && p.or) makePen(g).line([apply(view, p.por), apply(view, p.or)], COLORS.bl, { w: 1.5 }); },
     };
   }
   const f = frame(step === 'analysis' && S.raw);
@@ -208,10 +228,11 @@ let holding = false, frameReq = 0;
 function render(light = false) {
   if (!S.src) return;
   if (light) { if (!frameReq) frameReq = requestAnimationFrame(() => { frameReq = 0; render(); }); return; }
-  $('undo').hidden = !S.undo.length || !(step === 'level' || step === 'points');
+  $('undo').hidden = !S.undo.length || !(['level', 'points', 'sclera'].includes(step));
   $('compare').hidden = step !== 'morph';
-  if (['level', 'points', 'analysis', 'morph'].includes(step)) { scene = buildScene(); stage.set(scene); }
-  ({ level: panelLevel, points: panelPoints, analysis: panelAnalysis, morph: panelMorph, card: panelCard })[step]?.();
+  document.body.toggleAttribute('data-noimg', step === 'sclera' && !S.eye.src[S.eye.shot]);
+  if (['level', 'points', 'analysis', 'morph'].includes(step) || (step === 'sclera' && S.eye.src[S.eye.shot])) { scene = buildScene(); stage.set(scene); }
+  ({ level: panelLevel, points: panelPoints, analysis: panelAnalysis, morph: panelMorph, card: panelCard, sclera: panelSclera })[step]?.();
 }
 
 function chip(name, pressed, ok, onclick) {
@@ -241,6 +262,32 @@ function panelPoints() {
   $('pt-name').textContent = POINTS[S.psel].name; $('pt-help').textContent = POINTS[S.psel].help;
   $('next-pt').textContent = S.ok.size >= ids.length ? 'Alla punkter är kontrollerade' : 'Sitter rätt, nästa punkt';
   $('next-pt').disabled = S.ok.size >= ids.length;
+}
+
+// ---------- Undervita ----------
+
+function pickEye(id) { S.eye.sel = id; render(); fitStage(); }
+function setShot(shot, src, pts = {}) {
+  S.eye.shot = shot; S.eye.src[shot] = src; S.eye.pts[shot] = pts; S.undo = [];
+  pickEye(Object.keys(EYE_POINTS).find((k) => !pts[k]) || 'iris');
+}
+function panelSclera() {
+  const E = S.eye, p = E.pts[E.shot], has = !!E.src[E.shot], a = result(), t = scleraText(a.eye, a.vector);
+  $('eye-result').hidden = !t;
+  if (t) $('eye-result').replaceChildren(el('p', { className: 'big', textContent: t.lead }), el('p', { textContent: t.body }));
+  $('eye-shots').replaceChildren(...Object.entries(EYE_SHOTS).map(([k, s]) => {
+    const b = el('button', { type: 'button', textContent: s.name + (complete(E.pts[k]) ? ' ✓' : ''), onclick: () => { E.shot = k; S.undo = []; pickEye(Object.keys(EYE_POINTS).find((id) => !E.pts[k][id]) || 'iris'); } });
+    b.setAttribute('aria-pressed', E.shot === k); return b;
+  }));
+  $('eye-get').hidden = has; $('eye-edit').hidden = !has;
+  $('eye-how').textContent = EYE_SHOTS[E.shot].help;
+  $('eye-demo').hidden = !S.demo; $('eye-main').hidden = !!S.demo;
+  if (!has) return;
+  $('eye-picks').replaceChildren(...Object.entries(EYE_POINTS).map(([id, q]) => chip(q.name, E.sel === id, !!p[id], () => pickEye(id))));
+  $('eye-help').textContent = EYE_POINTS[E.sel].help;
+  const tilt = p.por && p.or ? headPitch(p.por, p.or) : null;
+  $('eye-tilt').textContent = tilt == null ? 'Tryck i bilden där punkten ska sitta.'
+    : `Huvudet lutar ${plain(tilt)}°${Math.round(tilt) ? (tilt > 0 ? ' bakåt' : ' nedåt') : ''}.${E.shot === 'level' && Math.abs(tilt) > LEVEL_MAX ? ` Bilden behöver vara inom ${LEVEL_MAX}°.` : ''}`;
 }
 
 function bar(r) {
@@ -282,6 +329,12 @@ function panelAnalysis() {
       ...e.notes.map((t) => el('p', { textContent: t })),
       ...(e.todo ? [el('div', { className: 'act' }, el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { S.psel = e.todo; go('points'); } }))] : []),
     );
+  }
+  if (S.group === 'vector') {
+    const t = scleraText(a.eye, a.vector);
+    box.append(el('div', { className: 'box' }, el('h3', { textContent: 'Syns ögonvita under iris?' }),
+      el('p', { textContent: t ? `${t.lead} ${t.body}` : 'Det kan bero på en negativ vektor, men också på att du lutar huvudet nedåt och tittar upp. Jämför två sidobilder för att skilja dem åt.' }),
+      el('button', { type: 'button', id: 'to-sclera', textContent: t ? 'Visa jämförelsen' : 'Jämför två bilder', onclick: () => go('sclera') })));
   }
   $('posture').textContent = posture(a);
   $('pose-lvl').setAttribute('aria-pressed', !S.raw); $('pose-raw').setAttribute('aria-pressed', S.raw);
@@ -380,7 +433,7 @@ const reachable = (s) => s === 'photo' || (S.src && (s === 'level' || calibrated
 function drawSteps() {
   $('steps').replaceChildren(...STEPS.map(([id, name]) => {
     const b = el('button', { type: 'button', textContent: name, disabled: !reachable(id), onclick: () => go(id) });
-    if (id === step) b.setAttribute('aria-current', 'step');
+    if (id === (step === 'sclera' ? 'analysis' : step)) b.setAttribute('aria-current', 'step');
     return el('li', {}, b);
   }));
   $('steps').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -392,7 +445,7 @@ function go(to) {
   step = to; holding = false; S.raw = false;
   document.body.dataset.step = to;
   $('next').disabled = to === 'photo' && !S.src;
-  $('next').textContent = { level: 'Räta upp bilden', analysis: 'Testa förändringar', morph: 'Gör ett kort', card: 'Ny bild' }[to] || 'Vidare';
+  $('next').textContent = { level: 'Räta upp bilden', analysis: 'Testa förändringar', morph: 'Gör ett kort', card: 'Ny bild', sclera: 'Klar' }[to] || 'Vidare';
   $('panel').scrollTop = 0;
   stage.size(); render(); drawSteps(); fitStage();
   if (from === 'level' && to === 'points') swing();
@@ -400,7 +453,13 @@ function go(to) {
 
 function fitStage() {
   if (step === 'level') stage.fit({ x: 0, y: 0, w: S.src.width, h: S.src.height });
-  else if (['points', 'analysis', 'morph'].includes(step)) { const f = frame(); stage.fit(faceRect(mapPts(f.m), f, step === 'points' ? -0.06 : 0)); }
+  else if (step === 'sclera') {
+    const E = S.eye, src = E.src[E.shot], { por, or } = E.pts[E.shot]; if (!src) return;
+    if (por && or && (E.sel === 'iris' || E.sel === 'lid')) {
+      const L = Math.hypot(or.x - por.x, or.y - por.y);
+      stage.fit({ x: or.x - 0.25 * L, y: or.y - 0.44 * L, w: 0.5 * L, h: 0.46 * L });
+    } else stage.fit({ x: 0, y: 0, w: src.width, h: src.height });
+  } else if (['points', 'analysis', 'morph'].includes(step)) { const f = frame(); stage.fit(faceRect(mapPts(f.m), f, step === 'points' ? -0.06 : 0)); }
 }
 
 // Visa att bilden rätas upp, i stället för att bara byta den.
@@ -443,13 +502,27 @@ $('go-photo').onclick = () => go('photo');
 $('go-demo').onclick = $('demo2').onclick = loadDemo;
 $('file').onchange = (e) => { loadFile(e.target.files[0]); e.target.value = ''; };
 const camera = cameraPossible() && !hosted;
-$('use-camera').hidden = !camera;
+$('use-camera').hidden = $('eye-camera').hidden = !camera;
 if (!camera) $('pick-label').classList.add('main');
 $('use-camera').onclick = async () => {
   say('photo-msg');
   try { const r = await openCamera(); if (r) begin(toCanvas(r.canvas, r.canvas.width, r.canvas.height), { levelKnown: r.levelKnown }); }
   catch { say('photo-msg', 'Kameran går inte att använda här. Ta bilden med telefonens vanliga kamera och välj den sedan med Välj en bild.'); $('use-camera').hidden = true; }
 };
+$('eye-file').onchange = async (e) => {
+  const file = e.target.files[0], shot = S.eye.shot; e.target.value = ''; say('eye-msg'); if (!file) return;
+  const url = URL.createObjectURL(file);
+  try { const img = new Image(); img.src = url; await img.decode(); setShot(shot, toCanvas(img, img.naturalWidth, img.naturalHeight)); } catch { say('eye-msg', 'Bilden gick inte att öppna. Prova en JPEG eller PNG.'); } finally { URL.revokeObjectURL(url); }
+};
+$('eye-camera').onclick = async () => {
+  say('eye-msg');
+  try { const r = await openCamera(); if (r) setShot(S.eye.shot, toCanvas(r.canvas, r.canvas.width, r.canvas.height)); } catch { say('eye-msg', 'Kameran går inte att använda här. Välj en bild i stället.'); $('eye-camera').hidden = true; }
+};
+$('eye-main').onclick = () => setShot(S.eye.shot, S.src, { por: { ...S.calib.por }, or: { ...S.calib.or } });
+$('eye-demo').onclick = () => {
+  for (const [shot, o] of [['level', { tilt: 1 }], ['relaxed', { tilt: -10, gaze: 2.6 }]]) { const d = demoPhoto(o); setShot(shot, d.canvas, { por: d.por, or: d.or, iris: d.iris, lid: d.lid }); }
+};
+$('eye-clear').onclick = () => { S.eye.src[S.eye.shot] = null; S.eye.pts[S.eye.shot] = {}; S.eye.sel = 'por'; S.undo = []; render(); };
 $('undo').onclick = undo;
 $('refit').onclick = fitStage;
 $('next-pt').onclick = () => {
@@ -469,8 +542,8 @@ $('notes').oninput = (e) => { S.notes = e.target.value; clearTimeout(sheetTimer)
 $('with-morph').onchange = (e) => { S.withMorph = e.target.checked; drawSheet(); };
 $('save-pdf').onclick = () => save('pdf'); $('save-png').onclick = () => save('png');
 const order = ['start', ...STEPS.map((s) => s[0])];
-$('back').onclick = () => go(order[Math.max(0, order.indexOf(step) - 1)]);
-$('next').onclick = () => (step === 'card' ? go('photo') : go(order[order.indexOf(step) + 1]));
+$('back').onclick = () => go(step === 'sclera' ? 'analysis' : order[Math.max(0, order.indexOf(step) - 1)]);
+$('next').onclick = () => (step === 'sclera' ? go('analysis') : step === 'card' ? go('photo') : go(order[order.indexOf(step) + 1]));
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('image/')); if (f) { go('photo'); loadFile(f); } });
 

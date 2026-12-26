@@ -27,7 +27,8 @@ function spline(g, pts, move = true) {
   }
 }
 
-export function drawHead(g) {
+// gaze: hur många mm iris ligger högre än när blicken är rak i förhållande till skallen.
+export function drawHead(g, gaze = 0) {
   const skin = '#d9a283', shade = '#b97c62', deep = '#8f5546', light = '#ecc0a4', hair = '#4a2228', hairLit = '#6b3238', shirt = '#f7f1ee';
   g.lineJoin = 'round'; g.lineCap = 'round';
 
@@ -64,8 +65,8 @@ export function drawHead(g) {
   g.save();
   g.beginPath(); g.moveTo(63, -14); g.bezierCurveTo(70, -23, 78, -25, 82, -22.5); g.bezierCurveTo(83.6, -18, 83, -13.5, 80.5, -11.5); g.bezierCurveTo(74, -10.5, 68, -12, 63, -14); g.closePath();
   g.fillStyle = '#fbf6f2'; g.fill(); g.clip();
-  g.fillStyle = '#4d6a4a'; g.beginPath(); g.ellipse(80.6, -17.4, 2.7, 5.4, 0, 0, 7); g.fill();
-  g.fillStyle = '#1d1012'; g.beginPath(); g.ellipse(81.8, -17.4, 1.3, 2.7, 0, 0, 7); g.fill();
+  g.fillStyle = '#4d6a4a'; g.beginPath(); g.ellipse(80.6, -17 - gaze, 2.7, 5.4, 0, 0, 7); g.fill();
+  g.fillStyle = '#1d1012'; g.beginPath(); g.ellipse(81.8, -17 - gaze, 1.3, 2.7, 0, 0, 7); g.fill();
   g.restore();
   g.strokeStyle = hair; g.lineWidth = 2.2; g.beginPath(); g.moveTo(62, -14.5); g.bezierCurveTo(70, -24, 78, -26, 82.6, -23); g.lineTo(87, -25.5); g.stroke();
   g.strokeStyle = shade; g.lineWidth = 1.2; g.beginPath(); g.moveTo(66, -23); g.bezierCurveTo(72, -29, 80, -30, 85, -28); g.stroke();
@@ -89,14 +90,15 @@ export function drawHead(g) {
 }
 
 // Färdig testbild med bakgrund. Returnerar canvas och kalibreringspunkterna i bildpixlar.
-export function demoPhoto(width = 1500, height = 1500) {
+export function demoPhoto({ width = 1500, height = 1500, tilt = DEMO_TILT, gaze = 0 } = {}) {
   const c = document.createElement('canvas'); c.width = width; c.height = height;
   const g = c.getContext('2d');
   const bg = g.createLinearGradient(0, 0, width, height);
   bg.addColorStop(0, '#cfd6d2'); bg.addColorStop(1, '#aeb9b4');
   g.fillStyle = bg; g.fillRect(0, 0, width, height);
-  const m = similarity(-DEMO_TILT * RAD, height / 350, { x: 0, y: 0 }, { x: width * 0.44, y: height * 0.46 });
-  g.setTransform(...m); drawHead(g); g.setTransform(1, 0, 0, 1, 0, 0);
+  const m = similarity(-tilt * RAD, height / 350, { x: 0, y: 0 }, { x: width * 0.44, y: height * 0.46 });
+  g.setTransform(...m); drawHead(g, gaze); g.setTransform(1, 0, 0, 1, 0, 0);
   const at = (id) => apply(m, { x: DEMO_TRUTH[id][0], y: DEMO_TRUTH[id][1] });
-  return { canvas: c, por: at('por'), or: at('or'), at };
+  const iris = apply(m, { x: 80.6, y: -11.6 - gaze }), lid = apply(m, { x: 80.6, y: -11.5 });
+  return { canvas: c, por: at('por'), or: at('or'), iris, lid, at };
 }

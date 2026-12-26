@@ -1,5 +1,5 @@
 // Konsultationskortet. Layouten skrivs en gång och ritas antingen till PDF eller PNG.
-import { explain, posture, GROUPS, SOURCES } from './text.js';
+import { explain, posture, scleraText, GROUPS, SOURCES } from './text.js';
 import { COLORS, fmt, plain } from './overlay.js';
 import { ASSUMED_FACE_MM } from './geometry.js';
 
@@ -82,6 +82,12 @@ export function layoutCard(d, c) {
     head('Huvudhållning');
     wrap(d, posture(c.a), colW, s).forEach((t) => o.push({ t, s, dy: lh, x: 0 }));
     o.push({ gap: s * 0.8 });
+    const eye = scleraText(c.a.eye, c.a.vector);
+    if (eye?.card) {
+      head('Undervita och huvudlutning');
+      wrap(d, `${eye.lead} ${eye.body}`, colW, s).forEach((t) => o.push({ t, s, dy: lh, x: 0 }));
+      o.push({ gap: s * 0.8 });
+    }
     if (c.questions.length) {
       head('Frågor att ta med');
       c.questions.forEach((q, i) => wrap(d, q, colW - 16, s).forEach((t, j) => o.push({ t, s, dy: lh + (j ? 0 : 2.5), x: 16, n: j ? null : `${i + 1}.` })));

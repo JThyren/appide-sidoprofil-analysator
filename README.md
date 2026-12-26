@@ -17,6 +17,7 @@ Kamera, vattenpass och offline-läge kräver HTTPS eller `localhost`. GitHub Pag
 | --- | --- |
 | `js/geometry.js` | Vågrätning, mått, osäkerhet, riktvärden (`REF`) |
 | `js/detect.js` | Hittar profilens kontur och föreslår punkter |
+| `js/sclera.js` | Jämför undervita i avslappnad och rak bild |
 | `js/morph.js` | De tre reglagen och låsningen av övre ansiktet |
 | `js/text.js` | All förklarande text, varningar och frågor till läkaren |
 | `js/overlay.js`, `js/stage.js` | Linjer, punkter, förstoringsglas och zoom |
@@ -34,6 +35,7 @@ Inga bibliotek, ingen server och ingen spårning. Sidans CSP (`connect-src 'self
 - **Extra punkter.** Näspelaren behövs för nasolabialvinkeln, som mäts mot näsans undersida och inte mot nästippen. Kindens framkant är skild från kalibreringspunkten vid ögonhålan, som ligger längre bak på sidan av ansiktet.
 - **Hornhinna och kind** går inte att läsa av konturen. Orbital vector räknas därför först när användaren själv har satt dem.
 - **Osäkerhet.** ± visar effekten av 1 mm fel per punkt och 2° fel i vågrätningen. Appen skriver bara "utanför riktvärdet" när hela intervallet ligger utanför.
+- **Undervita.** Mäts i två sidobilder, vinkelrätt mot linjen öra–ögonhåla. Kvarstående vita (minst 1 mm) med skallen inom 5° från vågrätt räknas som verklig. Försvinner den, och den avslappnade bilden lutar minst 3° mer nedåt, räknas den som hållningsberoende. Gränserna är appens egna och bör granskas kliniskt.
 - **Skala.** Utan eget mått antas 117 mm mellan näsrot och haktipp. Det är en schablon, inte ett publicerat normvärde.
 - **Barcelona Line** är framtagen för överkäkens framtänder, som inte syns på ett foto. Appen anger därför inget riktvärde för mjukdelarna mot den linjen.
 
