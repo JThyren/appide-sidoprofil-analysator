@@ -18,6 +18,9 @@ export const POINTS = {
   pog: { name: 'Haktipp', help: 'Hakans främsta punkt.' },
   co: { name: 'Hornhinna', help: 'Ögats främre yta sedd från sidan. Inte ögonfransarna eller ögonlocket.' },
   ch: { name: 'Kindens framkant', help: 'Kindens mest framträdande punkt rakt nedanför ögat, vid ögonhålans nederkant.' },
+  me: { name: 'Hakans underkant', help: 'Där hakan rundar av och undersidan börjar. Används när du testar förändringar.' },
+  c: { name: 'Halsvinkel', help: 'Det djupaste hörnet där huden under hakan möter halsen. Används när du testar förändringar.' },
+  go: { name: 'Käkvinkel', help: 'Hörnet där käkens bakkant möter underkanten, nedanför örat. Bit ihop och känn efter med ett finger på dig själv. Används när du testar förändringar.' },
 };
 
 export const EYE_POINTS = {
@@ -136,6 +139,62 @@ export function explain(group, a) {
     notes: ['Både hornhinnan och kinden ligger inne i bilden och är svåra att hitta automatiskt. Kontrollera de två punkterna extra noga.'],
   };
 }
+
+// Steget Testa. Reglagens gränser ligger i CONTROLS och andelarna i RATIO, båda i morph.js.
+// need: punkter som måste sitta rätt för att gruppen ska stämma.
+export const MORPH_TABS = {
+  upper: {
+    name: 'Överkäke',
+    sliders: {
+      maxilla: ['Hela överkäken', 'Bakåt', 'Framåt', 'Näsan följer med: näsbasen drygt halva vägen, tippen ungefär en tredjedel och lite uppåt.'],
+      lipU: ['Överläpp och framtänder', 'Bakåt', 'Framåt', 'Bara läppen. Näsan står still.'],
+    },
+    notes: ['Näsan blir också ofta bredare när överkäken flyttas fram. Det syns inte från sidan.'],
+  },
+  lower: {
+    name: 'Underkäke',
+    sliders: {
+      jaw: ['Hela underkäken', 'Bakåt', 'Framåt', 'Hakan följer käken helt, underläppen ungefär till hälften. Käkvinkeln och överläppen står still.'],
+      rot: ['Vridning', 'Hakan bakåt', 'Hakan framåt', 'Käken vrids kring framtänderna. Läpparna står nästan still.'],
+      lipL: ['Underläpp och framtänder', 'Bakåt', 'Framåt', 'Bara läppen. Hakan står still.'],
+    },
+    notes: ['Flyttas bara underkäken ändras bettet. En riktig plan utgår från hur tänderna ska mötas.'],
+  },
+  chin: {
+    name: 'Haka och hals', need: ['me', 'c'],
+    sliders: {
+      chin: ['Bara hakan', 'Bakåt', 'Framåt', 'Läpparna och bettet påverkas inte.'],
+      chinV: ['Hakans höjd', 'Kortare', 'Längre', ''],
+      fold: ['Hakveckets djup', 'Grundare', 'Djupare', ''],
+      tight: ['Hur lätt huden stramas', 'Lite', 'Mycket', 'Gäller när hakan flyttas. Hud, fett och ålder gör att det skiljer mycket mellan personer.'],
+    },
+    notes: ['Flyttas hakan framåt sträcks huden mellan haka och hals. Flyttas den bakåt blir huden lösare.'],
+  },
+  implants: {
+    name: 'Implantat', need: ['co', 'ch', 'me', 'go'],
+    sliders: {
+      cheek: ['Infraorbitalt implantat', 'Inget', 'Tjockare', 'Bygger fram kindbenet under ögat.'],
+      angleV: ['Käkvinkeln nedåt', 'Inget', 'Längre ned', 'Sänker käkvinkeln, så att vinkeln blir mindre öppen.'],
+      angleB: ['Käkvinkeln bakåt', 'Inget', 'Längre bak', ''],
+    },
+    notes: ['Käkimplantat gör oftast ansiktet bredare också. Från sidan syns det bara som ljus och skugga, så be om en bild framifrån.', 'Ett infraorbitalt implantat kan ge det undre ögonlocket mer stöd. Bilden visar inte det.'],
+  },
+};
+export const MORPH_ROWS = {
+  upper: ['tip', 'blSn', 'tvlLs', 'nla'],
+  lower: ['blPog', 'tvlPog', 'eLi', 'throat', 'sag'],
+  chin: ['blPog', 'eLi', 'fold', 'throat', 'sag'],
+  implants: ['vector', 'gonial'],
+};
+export const MORPH_LABELS = {
+  tip: 'Nästippen från näsroten', blSn: 'Näsbasen mot Barcelona Line', tvlLs: 'Överläppen mot TVL', nla: 'Nasolabialvinkel',
+  blPog: 'Hakan mot Barcelona Line', tvlPog: 'Hakan mot TVL', eLi: 'Underläppen mot E-line', fold: 'Hakveckets djup',
+  throat: 'Hakans underkant till halsen', sag: 'Buktning under hakan', vector: 'Kinden mot hornhinnan', gonial: 'Käkvinkel (gonial)',
+};
+export const MORPH_SHORT = {
+  maxilla: 'överkäke', lipU: 'överläpp', jaw: 'underkäke', rot: 'vridning', lipL: 'underläpp', chin: 'haka', chinV: 'hakans höjd', fold: 'hakveck',
+  cheek: 'infraorbitalt implantat', angleV: 'käkvinkel nedåt', angleB: 'käkvinkel bakåt',
+};
 
 export function posture(a) {
   const p = Math.abs(a.pitch);

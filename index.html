@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Sidoprofil</title>
-<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You pick a profile photo, level it to the skull, adjust ten landmarks, read reference lines and angles, try three limited sliders and save a consultation card as PDF. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
+<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You pick a profile photo, level it to the skull, adjust thirteen landmarks, read reference lines and angles, test jaw, chin and implant changes with separate sliders and save a consultation card as PDF. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
 <!--pwa-->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
@@ -141,12 +141,14 @@
     </section>
 
     <section data-for="morph">
-      <h2>Testa tre förändringar</h2>
-      <p>Allt ovanför näsbasen är låst. Reglagen flyttar bilden i sidled och visar geometri, inte hur en behandling skulle bli.</p>
-      <div id="sliders"></div>
-      <button id="reset" type="button">Nollställ</button>
+      <h2>Testa förändringar</h2>
+      <div id="morph-tabs" class="tabs" role="tablist" aria-label="Del av ansiktet"></div>
+      <div id="morph-loose" class="note stack" hidden></div>
+      <div id="sliders" role="tabpanel"></div>
+      <button id="reset" type="button">Nollställ allt</button>
       <dl id="delta"></dl>
-      <p class="fine">Mjukdelar följer sällan tänder och ben fullt ut, och en operation flyttar oftast käken även i höjdled. Be läkaren visa en riktig planering.</p>
+      <div id="morph-notes" class="stack"></div>
+      <p class="fine">Reglagen anger hur långt ben, tänder eller implantat flyttas. Hur mycket huden följer med är genomsnitt från studier, och skillnaden mellan personer är stor. Bilden visar en möjlig riktning, inte hur en behandling skulle bli. Be läkaren visa en riktig planering.</p>
     </section>
 
     <section data-for="card">

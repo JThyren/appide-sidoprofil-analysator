@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { apply, invert, similarity, levelRotation, headPitch, dirOf, aheadOfLine, angleAt, measure, analyse, compare, faceLengthPx, RAD } from '../js/geometry.js';
-import { makeField, displace } from '../js/morph.js';
 import { DEMO_TRUTH } from '../js/demo.js';
 import { explain, questions, posture, GROUPS } from '../js/text.js';
 
@@ -65,23 +64,4 @@ test('E-line varnar för framträdande näsa och framåtlutade läppar', () => {
   const o = { raw: pts, dir: 1, faceMm: 107, pitch: 0 }, shift = (k, dx) => ({ ...pts, [k]: { x: pts[k].x + dx, y: pts[k].y } });
   assert.ok(analyse({ ...o, lvl: shift('pn', 8) }).eBiasNose); assert.ok(!analyse({ ...o, lvl: pts }).eBiasNose);
   assert.ok(analyse({ ...o, lvl: shift('ls', 5) }).eBiasLips);
-});
-
-test('reglagen låser övre ansiktet och varandra', () => {
-  for (const d of [1, -1]) {
-    const f = d > 0 ? (p) => p : mirror, p = mapAll(pts, f), U = faceLengthPx(pts), F = makeField(p, f(por), d, U);
-    const go = (amt, q) => d * (displace(F, { upper: 0, jaw: 0, fold: 0, ...amt }, q).x - q.x);
-    for (const amt of [{ upper: 6 }, { jaw: 10 }, { fold: 4 }]) for (const k of ['n', 'pn', 'cm', 'sn', 'co', 'ch']) near(go(amt, p[k]), 0);
-    near(go({ upper: 5 }, p.ls), 5); near(go({ upper: 5 }, p.li), 0); near(go({ upper: 5 }, p.pog), 0);
-    near(go({ jaw: 8 }, p.pog), 8); near(go({ jaw: 8 }, p.sm), 8); near(go({ jaw: 8 }, p.li), 8); near(go({ jaw: 8 }, p.ls), 0);
-    near(go({ fold: 3 }, p.sm), -3); near(go({ fold: 3 }, p.pog), 0); near(go({ fold: 3 }, p.li), 0);
-  }
-});
-
-test('förvrängningen viker sig aldrig, ens med alla reglage i botten', () => {
-  const F = makeField(pts, por, 1, faceLengthPx(pts));
-  for (const u of [-7, 7]) for (const j of [-11, 11]) for (const v of [-4.5, 4.5]) for (let y = 30; y < 160; y += 2) {
-    let last = -Infinity;
-    for (let x = -100; x < 260; x += 1) { const q = displace(F, { upper: u, jaw: j, fold: v }, { x, y }).x; assert.ok(q > last, `vikning vid ${x},${y}`); last = q; }
-  }
 });

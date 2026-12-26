@@ -1,13 +1,13 @@
 // Flödet: start → foto → vågrät → punkter → analys → testa → kort.
 import {
-  apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, faceLengthPx,
+  apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, measureJaw, faceLengthPx,
 } from './geometry.js';
 import { detect } from './detect.js';
-import { makeField, makeMorpher, morphPoints, displace, LIMITS } from './morph.js';
+import { makeField, makeMorpher, morphPoints, toPx, moves, CONTROLS, START } from './morph.js';
 import { Stage } from './stage.js';
 import { drawLines, makePen, COLORS, fmt, plain } from './overlay.js';
 import { compareSclera, complete, LEVEL_MAX } from './sclera.js';
-import { CALIB, POINTS, EYE_POINTS, EYE_SHOTS, scleraText, GROUPS, CONTEXT, explain, posture, questions } from './text.js';
+import { CALIB, POINTS, EYE_POINTS, EYE_SHOTS, scleraText, GROUPS, CONTEXT, MORPH_TABS, MORPH_ROWS, MORPH_LABELS, MORPH_SHORT, explain, posture, questions } from './text.js';
 import { focal35 } from './exif.js';
 import { demoPhoto, drawHead, DEMO_TRUTH } from './demo.js';
 import { cameraPossible, openCamera } from './camera.js';
@@ -27,7 +27,7 @@ const fresh = () => ({
   pts: null, soft: {}, touched: new Set(), ok: new Set(), contour: null, key: '', quality: '',
   psel: 'n', group: 'bl', raw: false, faceMm: null,
   eye: { shot: 'relaxed', sel: 'por', src: {}, pts: { relaxed: {}, level: {} } },
-  amt: { upper: 0, jaw: 0, fold: 0 }, ctx: {}, off: new Set(), notes: '', withMorph: false, undo: [],
+  amt: { ...START }, tab: 'upper', ctx: {}, off: new Set(), notes: '', withMorph: false, undo: [],
 });
 let S = fresh(), step = 'start', morph = null;
 
@@ -78,7 +78,7 @@ function say(id, text) { $(id).textContent = text || ''; $(id).hidden = !text; }
 // Bild → värld. Världen är huvudet i lagom storlek, med skallen vågrät (eller som på fotot).
 function frame(raw = false) {
   const { por, or } = S.calib, dir = dirOf(por, or), L0 = Math.max(20, Math.hypot(or.x - por.x, or.y - por.y));
-  const k = Math.min(1.5, 1300 / (4 * L0)), L = L0 * k, W = Math.round(3.6 * L), H = Math.round(4 * L);
+  const k = Math.min(1.5, 1300 / (4 * L0)), L = L0 * k, W = Math.round(3.9 * L), H = Math.round(4 * L);
   const target = { x: dir > 0 ? 1.35 * L : W - 1.35 * L, y: 1.55 * L };
   const rot = levelRotation(por, or);
   return { dir, L, W, H, por: target, rot, at: (r) => similarity(r, k, por, target), m: similarity(raw ? 0 : rot, k, por, target) };
@@ -102,7 +102,7 @@ function result() {
 // Utsnitt runt ansiktet, med plats för siffror framför profilen.
 function faceRect(p, f, pad = 0) {
   const U = faceLengthPx(p), back = f.dir * f.por.x - 0.12 * f.L - pad * U, front = f.dir * p.pn.x + (0.46 + pad) * U;
-  const y = p.n.y - (0.42 + pad) * U, y1 = p.pog.y + (0.33 + pad) * U;
+  const y = p.n.y - (0.42 + pad) * U, y1 = Math.max(p.pog.y + (0.33 + pad) * U, Math.min(p.c.y + (0.1 + pad) * U, p.pog.y + 0.6 * U));
   return { x: f.dir > 0 ? back : -front, y, w: front - back, h: y1 - y };
 }
 
@@ -116,8 +116,8 @@ function findPoints() {
   const next = S.pts ? { ...S.pts } : {};
   for (const id in r.pts) if (!S.touched.has(id)) { next[id] = apply(back, r.pts[id]); S.soft[id] = !r.found.includes(id); }
   S.pts = next; S.key = key; S.quality = r.quality; S.found = r.found.length;
-  S.contour = r.contour?.filter((_, i) => i % 3 === 0).map((p) => apply(back, p)) ?? null;
-  if (S.demo && !S.touched.size) for (const id of ['co', 'ch']) { S.pts[id] = S.demo.at(id); S.soft[id] = false; }
+  S.contour = r.contour?.map((p) => apply(back, p)) ?? null;
+  if (S.demo && !S.touched.size) for (const id of ['co', 'ch', 'go']) { S.pts[id] = S.demo.at(id); S.soft[id] = false; }
   if (!S.touched.size) S.psel = Object.keys(POINTS).find((id) => S.soft[id]) || 'n';
 }
 
@@ -201,28 +201,41 @@ function buildScene() {
   }
   // Testa
   prepMorph();
-  const a = result(), img = holding ? morph.base : morph.m.render(morphPx(a));
-  const p = holding ? morph.p : morphPoints(morph.field, morphPx(a), morph.p);
+  const amt = toPx(S.amt, result().mmPerPx), T = morph.field.resolve(amt), on = T.any && !holding;
+  const p = on ? morphPoints(morph.field, amt, morph.p) : morph.p;
   return {
-    image: img, m: [1, 0, 0, 1, 0, 0], points: [],
+    image: on ? morph.m.render(amt) : morph.base, m: [1, 0, 0, 1, 0, 0], points: [],
     overlay(g, view) {
-      const pen = makePen(g), y = morph.p.sn.y, edge = apply(view, { x: 0, y });
-      pen.line([{ x: 0, y: edge.y }, { x: stage.w, y: edge.y }], COLORS.level, { w: 1, dash: [4, 6], halo: 0.8 });
-      pen.text('Låst ovanför linjen', f.dir > 0 ? 12 : stage.w - 12, edge.y - 12, COLORS.level, { align: f.dir > 0 ? 'left' : 'right' });
-      if (morph.ghost && !holding && (S.amt.upper || S.amt.jaw || S.amt.fold)) pen.line(morph.ghost.map((q) => apply(view, q)), COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 });
-      for (const id of ['ls', 'li', 'sm', 'pog']) pen.dot(apply(view, p[id]), COLORS.bl, 2.5);
+      const pen = makePen(g), at = (q) => apply(view, q), jaw = (q) => [morph.f.por, q.go, q.me].map(at);
+      if (S.tab === 'implants') {
+        if (on && (S.amt.angleV || S.amt.angleB)) pen.line(jaw(morph.p), COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 });
+        pen.line(jaw(p), COLORS.nla, { w: 1.5 });
+      }
+      if (on) {
+        const y = at({ x: 0, y: T.top }).y;
+        pen.line([{ x: 0, y }, { x: stage.w, y }], COLORS.level, { w: 1, dash: [4, 6], halo: 0.8 });
+        pen.text('Oförändrat ovanför linjen', f.dir > 0 ? 12 : stage.w - 12, y - 12, COLORS.level, { align: f.dir > 0 ? 'left' : 'right' });
+        // Ursprunglig kontur, bara där den faktiskt har flyttats.
+        let part = [];
+        for (const q of [...(morph.ghost || []), null]) {
+          const t = q && T.map(q.x, q.y);
+          if (t && Math.hypot(t.x - q.x, t.y - q.y) > 0.3 * morph.mm) part.push(at(q));
+          else { if (part.length > 3) pen.line(part, COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 }); part = []; }
+        }
+      }
+      for (const id of MORPH_DOTS[S.tab]) pen.dot(at(p[id]), COLORS.bl, 2.5);
     },
   };
 }
+const MORPH_DOTS = { upper: ['pn', 'sn', 'ls'], lower: ['li', 'sm', 'pog', 'me'], chin: ['li', 'sm', 'pog', 'me', 'c'], implants: ['ch', 'go', 'me'] };
 
 function prepMorph() {
   const key = JSON.stringify([S.pts, S.calib]);
   if (morph?.key === key) return;
-  const { f, c } = levelled(), p = mapPts(f.m), field = makeField(p, f.por, f.dir, faceLengthPx(p));
-  const ghost = S.contour?.map((q) => apply(f.m, q)).filter((q) => q.y >= p.sn.y && q.y <= p.pog.y + 0.06 * faceLengthPx(p));
-  morph = { key, base: c, p, f, field, m: makeMorpher(c, field), ghost };
+  const { f, c } = levelled(), p = mapPts(f.m), ghost = S.contour?.map((q) => apply(f.m, q));
+  const field = makeField(p, f.por, f.dir, faceLengthPx(p), ghost);
+  morph = { key, base: c, p, f, field, m: makeMorpher(c, field), ghost, mm: faceLengthPx(p) / 117 };
 }
-const morphPx = (a) => ({ upper: S.amt.upper / a.mmPerPx, jaw: S.amt.jaw / a.mmPerPx, fold: S.amt.fold / a.mmPerPx });
 
 let holding = false, frameReq = 0;
 function render(light = false) {
@@ -235,6 +248,7 @@ function render(light = false) {
   ({ level: panelLevel, points: panelPoints, analysis: panelAnalysis, morph: panelMorph, card: panelCard, sclera: panelSclera })[step]?.();
 }
 
+const list = (ids) => ids.map((id) => POINTS[id].name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' och $1');
 function chip(name, pressed, ok, onclick) {
   const b = el('button', { type: 'button', onclick, className: ok ? 'ok' : '' }, el('i'), name);
   b.setAttribute('aria-pressed', pressed); return b;
@@ -256,7 +270,7 @@ function panelPoints() {
   const ids = Object.keys(POINTS), soft = ids.filter((id) => S.soft[id]);
   $('found').textContent = S.quality === 'none' ? 'Konturen gick inte att hitta i den här bilden. Punkterna är utplacerade på ett ungefär, så gå igenom alla.'
     : S.quality === 'weak' ? 'Konturen är otydlig på några ställen. Gå igenom alla punkter.'
-      : soft.length ? `${ids.length - soft.length} av ${ids.length} punkter är hittade eller satta. Kontrollera ${soft.map((id) => POINTS[id].name.toLowerCase()).join(' och ')}, som bara är uppskattade.`
+      : soft.length ? `${ids.length - soft.length} av ${ids.length} punkter är hittade eller satta. Kontrollera ${list(soft)}, som bara är uppskattade.`
         : 'Alla punkter är hittade eller satta. Kontrollera dem gärna en gång till.';
   $('picks').replaceChildren(...ids.map((id) => chip(POINTS[id].name, S.psel === id, S.ok.has(id), () => { S.psel = id; render(); })));
   $('pt-name').textContent = POINTS[S.psel].name; $('pt-help').textContent = POINTS[S.psel].help;
@@ -340,24 +354,46 @@ function panelAnalysis() {
   $('pose-lvl').setAttribute('aria-pressed', !S.raw); $('pose-raw').setAttribute('aria-pressed', S.raw);
 }
 
-const SLIDERS = {
-  upper: ['Överläpp och tandlutning', 'Bakåt', 'Framåt'],
-  jaw: ['Underkäke och haka', 'Bakåt', 'Framåt'],
-  fold: ['Hakveckets djup', 'Grundare', 'Djupare'],
-};
+// '+4,5 mm'. Tecken bara på reglage som går åt båda hållen.
+function amtText(k) {
+  const v = S.amt[k], [lo, , , unit] = CONTROLS[k];
+  return `${v < 0 ? '−' : v > 0 && lo < 0 ? '+' : ''}${String(Math.abs(v)).replace('.', ',')}${unit}`;
+}
+function slider(k, [name, lo, hi, help]) {
+  const [min, max, stepBy] = CONTROLS[k];
+  const input = el('input', { type: 'range', id: `sl-${k}`, min, max, step: stepBy, value: S.amt[k], oninput() { S.amt[k] = +this.value; render(true); } });
+  input.style.setProperty('--zero', (START[k] - min) / (max - min));
+  const box = el('div', { className: 'slide' }, el('label', { htmlFor: input.id, textContent: name }), el('output', { id: `out-${k}` }), input, el('span', { textContent: lo }), el('span', { textContent: hi }));
+  if (help) { box.append(el('p', { id: `help-${k}`, className: 'fine', textContent: help })); input.setAttribute('aria-describedby', `help-${k}`); }
+  return box;
+}
 function panelMorph() {
-  const box = $('sliders');
-  if (!box.children.length) box.append(...Object.entries(SLIDERS).map(([k, [name, a, b]]) => {
-    const input = el('input', { type: 'range', id: `sl-${k}`, min: LIMITS[k][0], max: LIMITS[k][1], step: 0.5, value: 0, oninput() { S.amt[k] = +this.value; render(true); } });
-    return el('div', { className: 'slide' }, el('label', { htmlFor: input.id, textContent: name }), el('output', { id: `out-${k}` }), input, el('span', { textContent: a }), el('span', { textContent: b }));
+  const tab = MORPH_TABS[S.tab], box = $('sliders'), keep = $('morph-tabs').scrollLeft;
+  $('morph-tabs').replaceChildren(...Object.entries(MORPH_TABS).map(([id, t]) => {
+    const used = moves(S.amt).some((k) => k in t.sliders);
+    const b = el('button', { type: 'button', role: 'tab', textContent: t.name + (used ? ' •' : ''), onclick: () => { S.tab = id; render(); const t = $('morph-tabs').querySelector('[aria-selected=true]'); t.focus({ preventScroll: true }); t.scrollIntoView({ block: 'nearest', inline: 'center' }); } });
+    if (used) b.setAttribute('aria-label', `${t.name}, ändrad`);
+    b.setAttribute('aria-selected', S.tab === id); return b;
   }));
-  for (const k in SLIDERS) { $(`sl-${k}`).value = S.amt[k]; $(`out-${k}`).textContent = `${S.amt[k] > 0 ? '+' : S.amt[k] < 0 ? '−' : ''}${String(Math.abs(S.amt[k])).replace('.', ',')} mm`; }
-  const a = result(), v = measure(morphPoints(morph.field, morphPx(a), morph.p), a.dir, a.mmPerPx);
-  const rows = [['blPog', 'Hakan mot Barcelona Line'], ['tvlLs', 'Överläppen mot TVL'], ['eLi', 'Underläppen mot E-line'], ['nla', 'Nasolabialvinkel']];
-  $('delta').replaceChildren(...rows.map(([k, name]) => {
-    const u = k === 'nla' ? '°' : ' mm', t = (x) => (k === 'nla' ? plain(x) : fmt(x)), same = t(a.v[k]) === t(v[k]);
-    return el('div', {}, el('dt', { textContent: name }), el('dd', { textContent: same ? t(v[k]) + u : `${t(a.v[k])} → ${t(v[k])}${u}` }));
+  $('morph-tabs').scrollLeft = keep;
+  // Bygg bara om reglagen när fliken byts, annars tappar fingret taget.
+  if (box.dataset.tab !== S.tab) { box.dataset.tab = S.tab; box.replaceChildren(...Object.entries(tab.sliders).map(([k, t]) => slider(k, t))); }
+  for (const k in tab.sliders) { $(`sl-${k}`).value = S.amt[k]; $(`out-${k}`).textContent = amtText(k); }
+
+  const a = result(), amt = toPx(S.amt, a.mmPerPx), T = morph.field.resolve(amt);
+  const all = (p, sag) => ({ ...measure(p, a.dir, a.mmPerPx), ...measureJaw(p, morph.f.por, a.mmPerPx), sag: sag * a.mmPerPx });
+  const v0 = all(morph.p, morph.field.sag), v1 = all(morphPoints(morph.field, amt, morph.p), T.sag);
+  $('delta').replaceChildren(...MORPH_ROWS[S.tab].filter((k) => k !== 'vector' || a.vector !== 'unknown').map((k) => {
+    const deg = k === 'nla' || k === 'gonial', u = deg ? '°' : ' mm', t = deg || k === 'throat' || k === 'sag' || k === 'fold' ? plain : fmt;
+    return el('div', {}, el('dt', { textContent: MORPH_LABELS[k] }), el('dd', { textContent: (t(v0[k]) === t(v1[k]) ? '' : `${t(v0[k])} → `) + t(v1[k]) + u }));
   }));
+
+  const loose = (tab.need || []).filter((id) => S.soft[id]);
+  $('morph-loose').hidden = !loose.length;
+  if (loose.length) $('morph-loose').replaceChildren(
+    el('p', { textContent: `Punkter som bara är uppskattade: ${list(loose)}. Sätt dem först, annars hamnar förändringen fel.` }),
+    el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { S.psel = loose[0]; go('points'); } }));
+  $('morph-notes').replaceChildren(...tab.notes.map((t) => el('p', { textContent: t })));
 }
 
 // ---------- Kortet ----------
@@ -373,7 +409,7 @@ function photoTile(size, scale, src, m, rect, overlay) {
   return c;
 }
 
-const moved = () => !!(S.amt.upper || S.amt.jaw || S.amt.fold);
+const moved = () => moves(S.amt).length > 0;
 function cardData() {
   const f = frame(), p = mapPts(f.m), a = result(), rect = faceRect(p, f);
   const qs = questions(a, S.ctx);
@@ -381,8 +417,7 @@ function cardData() {
   let mo = null;
   if (S.withMorph && moved()) {
     prepMorph();
-    const t = (k) => `${S.amt[k] > 0 ? '+' : S.amt[k] < 0 ? '−' : ''}${String(Math.abs(S.amt[k])).replace('.', ',')}`;
-    mo = { image: photoTile(MORPH, 3.2, morph.m.render(morphPx(a)), [1, 0, 0, 1, 0, 0], rect), caption: `Egen visualisering: överläpp ${t('upper')}, underkäke ${t('jaw')}, veck ${t('fold')} mm. Ingen prognos.` };
+    mo = { image: photoTile(MORPH, 3.2, morph.m.render(toPx(S.amt, a.mmPerPx)), [1, 0, 0, 1, 0, 0], rect), caption: `Egen visualisering: ${moves(S.amt).map((k) => `${MORPH_SHORT[k]} ${amtText(k)}`).join(', ')}. Ingen prognos.` };
   }
   const demo = S.demo ? ' (exempelbild)' : '';
   return { a, photo, morph: mo, notes: S.notes, qs, questions: qs.filter((q) => !S.off.has(q.id)).map((q) => q.text), date: new Date().toLocaleDateString('sv-SE') + demo };
@@ -532,7 +567,7 @@ $('next-pt').onclick = () => {
 };
 for (const [id, raw] of [['pose-lvl', false], ['pose-raw', true]]) $(id).onclick = () => { S.raw = raw; render(); };
 $('face-mm').oninput = (e) => { const v = +e.target.value; S.faceMm = v >= 80 && v <= 150 ? v : null; render(); };
-$('reset').onclick = () => { S.amt = { upper: 0, jaw: 0, fold: 0 }; render(); };
+$('reset').onclick = () => { S.amt = { ...START }; render(); };
 const hold = (v) => () => { if (holding !== v) { holding = v; render(); } };
 $('compare').onpointerdown = hold(true);
 for (const t of ['onpointerup', 'onpointerleave', 'onpointercancel', 'onblur', 'onkeyup']) $('compare')[t] = hold(false);
