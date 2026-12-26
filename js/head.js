@@ -7,7 +7,6 @@
 // Punkter är [x, y, z]. R och L är personens egen höger och vänster.
 import { landmarksFromContour } from './detect.js';
 import { aheadOfLine, ASSUMED_FACE_MM } from './geometry.js';
-import { makeField } from './morph.js';
 
 const S = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -267,11 +266,33 @@ export const LIMITS3 = { nose: [-6, 6], jaw: [-10, 10], shift: [-8, 8], upper: [
 export const KEYS = [...MID_SLIDERS, ...PAIR_SLIDERS.flatMap((k) => [`${k}R`, `${k}L`])];
 export const still = () => Object.fromEntries(KEYS.map((k) => [k, 0]));
 
-// Förskjutning per mm reglage i punkten (x, y, z). Käke, läpp och veck följer samma regler som i
-// fotot (morph.js), så de rör sig bara under näsbasen och näsan bara ovanför. Kindreglagen rör aldrig ögat.
+// Vikter i sidled (wx, framåtkoordinat) och höjdled (wy, nedåt) för käke, läpp och veck. Enklare än
+// fotots fält i morph.js: rörelsen är rakt framåt. Näsan rör sig bara ovanför
+// näsbasen och de andra bara under den.
+function profileField({ n, pn, sn, ls, li, sm, pog }, por, U) {
+  const ahead = (f) => 1 - S(front, front + 0.4 * U, f), front = Math.max(ls.x, li.x, pog.x) + 0.13 * U;
+  const chinBack = Math.min(sm.x, pog.x) - 0.17 * U, jawEnd = pog.y + 0.13 * U;
+  return {
+    // Överläpp och underkäke delar på munspringan så att läpparna aldrig går isär.
+    wy: {
+      nose: (y) => (y <= n.y || y >= sn.y ? 0 : y <= pn.y ? (y - n.y) / (pn.y - n.y) : 1 - S(pn.y, sn.y, y)),
+      upper: (y) => (y <= sn.y ? 0 : S(sn.y, ls.y, y) * (1 - S(ls.y, li.y, y))),
+      jaw: (y) => S(ls.y, li.y, y) * (1 - S(jawEnd, jawEnd + 0.42 * U, y)),
+      fold: (y) => S(li.y, sm.y, y) * (1 - S(sm.y, pog.y, y)),
+    },
+    wx: {
+      nose: (f) => S(sn.x - 0.09 * U, sn.x + 0.07 * U, f) * (1 - S(pn.x + 0.12 * U, pn.x + 0.5 * U, f)),
+      upper: (f) => S(ls.x - 0.42 * U, ls.x - 0.12 * U, f) * ahead(f),
+      jaw: (f) => S(por.x + 0.02 * U, chinBack, f) * ahead(f),
+      fold: (f) => S(sm.x - 0.28 * U, sm.x - 0.06 * U, f) * ahead(f),
+    },
+  };
+}
+
+// Förskjutning per mm reglage i punkten (x, y, z). Kindreglagen rör aldrig ögat.
 export function makeFields(m) {
   const q = (p) => ({ x: p[2], y: -p[1] }), U = faceLength(m), k = U / 108;
-  const f = makeField({ n: q(m.n), pn: q(m.pn), sn: q(m.sn), ls: q(m.ls), li: q(m.li), sm: q(m.sm), pog: q(m.pog) }, q(mid(m.porR, m.porL)), 1, U);
+  const f = profileField({ n: q(m.n), pn: q(m.pn), sn: q(m.sn), ls: q(m.ls), li: q(m.li), sm: q(m.sm), pog: q(m.pog) }, q(mid(m.porR, m.porL)), U);
   const w2 = (id, y, z) => { const a = f.wy[id](-y); return a && a * f.wx[id](z); };
   // Vid läpparna delar sig rörelsen i munspringan. Ute på kinden finns ingen springa, så där
   // sträcks huden ut mjukt från näsbasen till hakvecket.

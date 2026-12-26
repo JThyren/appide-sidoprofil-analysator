@@ -2,22 +2,22 @@
 // En 3D-skanning har ett eget flöde: skanning → rikta in → punkter → 3D → kort (scan.js).
 // S är det som gäller personen, P den sida (höger eller vänster) som visas just nu.
 import {
-  apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, faceLengthPx, REF,
+  apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, measureJaw, faceLengthPx, REF,
 } from './geometry.js';
 import { detect } from './detect.js';
-import { makeField, makeMorpher, morphPoints, displace, LIMITS } from './morph.js';
+import { makeField, makeMorpher, morphPoints, toPx, moves, CONTROLS, START } from './morph.js';
 import { Stage } from './stage.js';
 import { drawLines, makePen, COLORS, fmt, plain } from './overlay.js';
 import { compareSclera, complete, LEVEL_MAX } from './sclera.js';
 import {
-  CALIB, POINTS, EYE_POINTS, EYE_SHOTS, scleraText, GROUPS, CONTEXT, SLIDERS, FULL, DIFF_KEYS, CHANGE_KEYS, SIDES_NOTE,
-  LINE_KEYS, lineLabel, explain, posture, questions, sidesText, changesText,
+  CALIB, POINTS, EYE_POINTS, EYE_SHOTS, scleraText, GROUPS, CONTEXT, FULL, DIFF_KEYS, SIDES_NOTE, MORPH_TABS, MORPH_ROWS, MORPH_LABELS,
+  LINE_KEYS, lineLabel, explain, posture, questions, sidesText, changesText, changeKeys,
 } from './text.js';
 import { SIDE, SIDES, other, moved, sameAmt, diffSides } from './sides.js';
 import { focal35 } from './exif.js';
 import { demoPhoto, drawHead, DEMO_TRUTH } from './demo.js';
 import { cameraPossible, openCamera } from './camera.js';
-import { layoutCard, valueText, refText, diffText, oneText, stepText, amtText, SAME, PHOTO, PAIR } from './card.js';
+import { layoutCard, valueText, refText, diffText, oneText, stepText, amtText, changeRows, SAME, PHOTO, PAIR } from './card.js';
 import { pdfDoc, canvasDoc } from './pdf.js';
 import { createScan, isScan, lineChips, SCAN_STEPS } from './scan.js';
 import { can3D } from './view3d.js';
@@ -36,10 +36,10 @@ const freshSide = () => ({
   pts: null, soft: {}, touched: new Set(), ok: new Set(), contour: null, key: '', quality: '',
   psel: 'n', seen: new Set(), morph: null,
   eye: { shot: 'relaxed', sel: 'por', src: {}, pts: { relaxed: {}, level: {} } },
-  amt: { nose: 0, upper: 0, jaw: 0, fold: 0 }, undo: [],
+  amt: { ...START }, undo: [],
 });
 const fresh = () => ({
-  sides: { right: null, left: null }, side: 'right', demo: false,
+  sides: { right: null, left: null }, side: 'right', demo: false, tab: 'upper',
   group: 'bl', raw: false, before: false, faceMm: null, ctx: {}, off: new Set(), notes: '', withMorph: true,
   scan: null, mode: 'photo', lines: new Set(['bl']),
 });
@@ -116,7 +116,7 @@ function say(id, text) { $(id).textContent = text || ''; $(id).hidden = !text; }
 // Bild → värld. Världen är huvudet i lagom storlek, med skallen vågrät (eller som på fotot).
 function frame(raw = false, q = P) {
   const { por, or } = q.calib, dir = dirOf(por, or), L0 = Math.max(20, Math.hypot(or.x - por.x, or.y - por.y));
-  const k = Math.min(1.5, 1300 / (4 * L0)), L = L0 * k, W = Math.round(3.6 * L), H = Math.round(4 * L);
+  const k = Math.min(1.5, 1300 / (4 * L0)), L = L0 * k, W = Math.round(3.9 * L), H = Math.round(4 * L);
   const target = { x: dir > 0 ? 1.35 * L : W - 1.35 * L, y: 1.55 * L };
   const rot = levelRotation(por, or);
   return { dir, L, W, H, por: target, rot, at: (r) => similarity(r, k, por, target), m: similarity(raw ? 0 : rot, k, por, target) };
@@ -140,7 +140,7 @@ function result(q = P) {
 // Utsnitt runt ansiktet, med plats för siffror framför profilen.
 function faceRect(p, f, pad = 0) {
   const U = faceLengthPx(p), back = f.dir * f.por.x - 0.12 * f.L - pad * U, front = f.dir * p.pn.x + (0.46 + pad) * U;
-  const y = p.n.y - (0.42 + pad) * U, y1 = p.pog.y + (0.33 + pad) * U;
+  const y = p.n.y - (0.42 + pad) * U, y1 = Math.max(p.pog.y + (0.33 + pad) * U, Math.min(p.c.y + (0.1 + pad) * U, p.pog.y + 0.6 * U));
   return { x: f.dir > 0 ? back : -front, y, w: front - back, h: y1 - y };
 }
 
@@ -154,8 +154,8 @@ function findPoints(q = P) {
   const next = q.pts ? { ...q.pts } : {};
   for (const id in r.pts) if (!q.touched.has(id)) { next[id] = apply(back, r.pts[id]); q.soft[id] = !r.found.includes(id); }
   q.pts = next; q.key = key; q.quality = r.quality; q.found = r.found.length;
-  q.contour = r.contour?.filter((_, i) => i % 3 === 0).map((p) => apply(back, p)) ?? null;
-  if (q.demo && !q.touched.size) for (const id of ['co', 'ch']) { q.pts[id] = q.demo.at(id); q.soft[id] = false; }
+  q.contour = r.contour?.map((p) => apply(back, p)) ?? null;
+  if (q.demo && !q.touched.size) for (const id of ['co', 'ch', 'go']) { q.pts[id] = q.demo.at(id); q.soft[id] = false; }
   if (!q.touched.size) q.psel = Object.keys(POINTS).find((id) => q.soft[id]) || 'n';
 }
 
@@ -239,33 +239,55 @@ function buildScene() {
     return { image: P.src, m: f.m, points: [], overlay: (g, view) => drawLines(g, view, p, a, visible(a, all ? Object.keys(GROUPS) : [S.group]), { values: !all, use: S.raw ? a.rawV : a.v }) };
   }
   // Testa
-  const M = prepMorph(), a = result(), px = morphPx(P, a), img = holding ? M.base : M.m.render(px), p = holding ? M.p : morphPoints(M.field, px, M.p);
+  const M = prepMorph(), a = result(), amt = morphPx(P, a), T = M.field.resolve(amt), on = T.any && !holding, p = on ? morphPoints(M.field, amt, M.p) : M.p;
   return {
-    image: img, m: [1, 0, 0, 1, 0, 0], points: [],
+    image: on ? M.m.render(amt) : M.base, m: [1, 0, 0, 1, 0, 0], points: [],
     overlay(g, view) {
-      const pen = makePen(g), y = M.p.n.y, edge = apply(view, { x: 0, y });
-      pen.line([{ x: 0, y: edge.y }, { x: stage.w, y: edge.y }], COLORS.level, { w: 1, dash: [4, 6], halo: 0.8 });
-      pen.text('Låst ovanför linjen', f.dir > 0 ? 12 : stage.w - 12, edge.y - 12, COLORS.level, { align: f.dir > 0 ? 'left' : 'right' });
-      if (!holding) drawGhost(P, pen, view);
-      const on = morphLines(); if (on.size) drawLines(g, view, p, a, on, { values: on.size === 1, use: measure(p, a.dir, a.mmPerPx) });
-      for (const id of ['pn', 'ls', 'li', 'sm', 'pog']) pen.dot(apply(view, p[id]), COLORS.bl, 2.5);
+      const pen = makePen(g), at = (q) => apply(view, q), jaw = (q) => [M.f.por, q.go, q.me].map(at);
+      if (S.tab === 'implants') {
+        if (on && (P.amt.angleV || P.amt.angleB)) pen.line(jaw(M.p), COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 });
+        pen.line(jaw(p), COLORS.nla, { w: 1.5 });
+      }
+      if (on) {
+        const y = at({ x: 0, y: T.top }).y;
+        pen.line([{ x: 0, y }, { x: stage.w, y }], COLORS.level, { w: 1, dash: [4, 6], halo: 0.8 });
+        pen.text('Oförändrat ovanför linjen', f.dir > 0 ? 12 : stage.w - 12, y - 12, COLORS.level, { align: f.dir > 0 ? 'left' : 'right' });
+        drawGhost(M, T, pen, view);
+      }
+      const lines = morphLines(a);
+      if (lines.size) drawLines(g, view, p, a, lines, { values: lines.size === 1, use: measure(p, a.dir, a.mmPerPx) });
+      for (const id of MORPH_DOTS[S.tab]) pen.dot(at(p[id]), COLORS.bl, 2.5);
     },
   };
 }
+const MORPH_DOTS = { upper: ['pn', 'sn', 'ls'], lower: ['li', 'sm', 'pog', 'me'], chin: ['li', 'sm', 'pog', 'me', 'c'], implants: ['ch', 'go', 'me'] };
 
-const morphLines = () => new Set(Object.keys(LINE_KEYS).filter((k) => S.lines.has(k)));
+const morphLines = (a) => visible(a, Object.keys(LINE_KEYS).filter((k) => S.lines.has(k)));
 function prepMorph(q = P) {
   const key = JSON.stringify([q.pts, q.calib]);
   if (q.morph?.key === key) return q.morph;
-  const { f, c } = levelled(q), p = mapPts(f.m, q.pts), field = makeField(p, f.por, f.dir, faceLengthPx(p));
-  const ghost = q.contour?.map((o) => apply(f.m, o)).filter((o) => o.y >= p.n.y && o.y <= p.pog.y + 0.06 * faceLengthPx(p));
-  return (q.morph = { key, base: c, p, f, field, m: makeMorpher(c, field), ghost });
+  const { f, c } = levelled(q), p = mapPts(f.m, q.pts), U = faceLengthPx(p), ghost = q.contour?.map((o) => apply(f.m, o));
+  const field = makeField(p, f.por, f.dir, U, ghost);
+  return (q.morph = { key, base: c, p, f, field, m: makeMorpher(c, field), ghost, mm: U / 117 });
 }
-const morphPx = (q, a) => Object.fromEntries(Object.entries(q.amt).map(([k, v]) => [k, v / a.mmPerPx]));
-// Måtten efter reglagen.
-const morphed = (q, a) => { const m = prepMorph(q); return measure(morphPoints(m.field, morphPx(q, a), m.p), a.dir, a.mmPerPx); };
-// Den ursprungliga konturen, streckad.
-const drawGhost = (q, pen, view) => { if (q.morph.ghost && moved(q.amt)) pen.line(q.morph.ghost.map((o) => apply(view, o)), COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 }); };
+const morphPx = (q, a) => toPx(q.amt, a.mmPerPx);
+// Måtten före och efter reglagen, även käkvinkel, hals och buktningen under hakan.
+function morphed(q, a) {
+  const m = prepMorph(q), px = morphPx(q, a);
+  const all = (p, sag) => ({ ...measure(p, a.dir, a.mmPerPx), ...measureJaw(p, m.f.por, a.mmPerPx), sag: sag * a.mmPerPx });
+  const from = all(m.p, m.field.sag), after = all(morphPoints(m.field, px, m.p), m.field.resolve(px).sag);
+  if (a.vector === 'unknown') { delete from.vector; delete after.vector; }
+  return { from, after };
+}
+// Den ursprungliga konturen, streckad, bara där den faktiskt har flyttats. T: från field.resolve().
+function drawGhost(m, T, pen, view) {
+  let part = [];
+  for (const q of [...(m.ghost || []), null]) {
+    const t = q && T.map(q.x, q.y);
+    if (t && Math.hypot(t.x - q.x, t.y - q.y) > 0.3 * m.mm) part.push(apply(view, q));
+    else { if (part.length > 3) pen.line(part, COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 }); part = []; }
+  }
+}
 
 let holding = false, frameReq = 0;
 function render(light = false) {
@@ -366,11 +388,12 @@ function panelLevel() {
   drawSteps();
 }
 
+const listed = (ids) => ids.map((id) => POINTS[id].name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' och $1');
 function panelPoints() {
   const ids = Object.keys(POINTS), soft = ids.filter((id) => P.soft[id]);
   $('found').textContent = P.quality === 'none' ? 'Konturen gick inte att hitta i den här bilden. Punkterna är utplacerade på ett ungefär, så gå igenom alla.'
     : P.quality === 'weak' ? 'Konturen är otydlig på några ställen. Gå igenom alla punkter.'
-      : soft.length ? `${ids.length - soft.length} av ${ids.length} punkter är hittade eller satta. Kontrollera ${soft.map((id) => POINTS[id].name.toLowerCase()).join(' och ')}, som bara är uppskattade.`
+      : soft.length ? `${ids.length - soft.length} av ${ids.length} punkter är hittade eller satta. Kontrollera ${listed(soft)}, som bara är uppskattade.`
         : 'Alla punkter är hittade eller satta. Kontrollera dem gärna en gång till.';
   $('picks').replaceChildren(...ids.map((id) => chip(POINTS[id].name, P.psel === id, P.ok.has(id), () => { P.psel = id; render(); })));
   $('pt-name').textContent = POINTS[P.psel].name; $('pt-help').textContent = POINTS[P.psel].help;
@@ -454,17 +477,41 @@ function panelAnalysis() {
   $('pose-lvl').setAttribute('aria-pressed', !S.raw); $('pose-raw').setAttribute('aria-pressed', S.raw);
 }
 
+const outText = (k, unit = CONTROLS[k][3]) => (k !== 'tight' && P.amt[k] ? amtText(P.amt[k], unit) : `${P.amt[k]}${unit}`);
+function slider(k, [name, lo, hi, help]) {
+  const [min, max, stepBy] = CONTROLS[k];
+  const input = el('input', { type: 'range', id: `sl-${k}`, min, max, step: stepBy, value: P.amt[k], oninput() { P.amt[k] = +this.value; render(true); } });
+  input.style.setProperty('--zero', (START[k] - min) / (max - min));
+  const box = el('div', { className: 'slide' }, el('label', { htmlFor: input.id, textContent: name }), el('output', { id: `out-${k}` }), input, el('span', { textContent: lo }), el('span', { textContent: hi }));
+  if (help) { box.append(el('p', { id: `help-${k}`, className: 'fine', textContent: help })); input.setAttribute('aria-describedby', `help-${k}`); }
+  return box;
+}
 function panelMorph() {
-  const box = $('sliders');
-  if (!box.children.length) box.append(...Object.entries(SLIDERS).map(([k, [name, a, b]]) => {
-    const input = el('input', { type: 'range', id: `sl-${k}`, min: LIMITS[k][0], max: LIMITS[k][1], step: 0.5, value: 0, oninput() { P.amt[k] = +this.value; render(true); } });
-    return el('div', { className: 'slide' }, el('label', { htmlFor: input.id, textContent: name }), el('output', { id: `out-${k}` }), input, el('span', { textContent: a }), el('span', { textContent: b }));
+  const tab = MORPH_TABS[S.tab], box = $('sliders'), keep = $('morph-tabs').scrollLeft;
+  $('morph-tabs').replaceChildren(...Object.entries(MORPH_TABS).map(([id, t]) => {
+    const used = moves(P.amt).some((k) => k in t.sliders);
+    const b = el('button', { type: 'button', role: 'tab', textContent: t.name + (used ? ' •' : ''), onclick: () => { S.tab = id; render(); const now = $('morph-tabs').querySelector('[aria-selected=true]'); now.focus({ preventScroll: true }); now.scrollIntoView({ block: 'nearest', inline: 'center' }); } });
+    if (used) b.setAttribute('aria-label', `${t.name}, ändrad`);
+    b.setAttribute('aria-selected', S.tab === id); return b;
   }));
-  for (const k in SLIDERS) { $(`sl-${k}`).value = P.amt[k]; $(`out-${k}`).textContent = P.amt[k] ? amtText(P.amt[k]) : '0 mm'; }
-  const a = result(), v = morphed(P, a), o = S.sides[other(S.side)];
-  const on = morphLines(), keys = on.size ? [...new Set([...on].flatMap((g) => LINE_KEYS[g]))] : CHANGE_KEYS;
-  $('lines').replaceChildren(...lineChips(Object.keys(LINE_KEYS), S.lines, () => render()));
-  $('delta').replaceChildren(...keys.map((k) => el('div', {}, el('dt', {}, lineLabel(k), ...(REF[k] ? [el('small', { textContent: `Riktvärde ${refText({ ref: REF[k], unit: k === 'nla' ? '°' : ' mm' })}${k === 'nla' ? '' : ' mm'}` })] : [])), el('dd', { textContent: stepText(k, a.v[k], v[k]) }))));
+  $('morph-tabs').scrollLeft = keep;
+  // Bygg bara om reglagen när fliken byts, annars tappar fingret taget.
+  if (box.dataset.tab !== S.tab) { box.dataset.tab = S.tab; box.replaceChildren(...Object.entries(tab.sliders).map(([k, t]) => slider(k, t))); }
+  for (const k in tab.sliders) { $(`sl-${k}`).value = P.amt[k]; $(`out-${k}`).textContent = outText(k); }
+
+  const a = result(), { from, after: to } = morphed(P, a), o = S.sides[other(S.side)];
+  $('lines').replaceChildren(...lineChips([...visible(a, Object.keys(LINE_KEYS))], S.lines, () => render()));
+  // Först måtten för de valda linjerna, med riktvärde, sedan det som hör till fliken.
+  const own = new Set([...morphLines(a)].flatMap((g) => LINE_KEYS[g])), deg = (k) => k === 'nla';
+  $('delta').replaceChildren(...[...new Set([...own, ...MORPH_ROWS[S.tab]])].filter((k) => k in from).map((k) => el('div', {},
+    el('dt', {}, own.has(k) ? lineLabel(k) : MORPH_LABELS[k], ...(own.has(k) && REF[k] ? [el('small', { textContent: `Riktvärde ${refText({ ref: REF[k], unit: deg(k) ? '°' : ' mm' })}${deg(k) ? '' : ' mm'}` })] : [])),
+    el('dd', { textContent: stepText(k, from[k], to[k]) }))));
+  const loose = (tab.need || []).filter((id) => P.soft[id]);
+  $('morph-loose').hidden = !loose.length;
+  if (loose.length) $('morph-loose').replaceChildren(
+    el('p', { textContent: `Punkter som bara är uppskattade: ${listed(loose)}. Sätt dem först, annars hamnar förändringen fel.` }),
+    el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { P.psel = loose[0]; go('points'); } }));
+  $('morph-notes').replaceChildren(...tab.notes.map((t) => el('p', { textContent: t })));
   $('copy').hidden = !o; if (!o) return;
   $('copy').disabled = sameAmt(P.amt, o.amt);
   $('copy').textContent = $('copy').disabled ? 'Lika på båda sidorna' : `Kopiera till ${SIDE[other(S.side)].low} sida`;
@@ -475,8 +522,8 @@ function panelMorph() {
 const tile = (q, size, scale, after) => {
   const m = prepMorph(q), a = result(q);
   return photoTile(size, scale, after ? m.m.render(morphPx(q, a)) : m.base, [1, 0, 0, 1, 0, 0], faceRect(m.p, m.f), (g, view) => {
-    if (after) drawGhost(q, makePen(g, scale), view);
-    drawLines(g, view, after ? morphPoints(m.field, morphPx(q, a), m.p) : m.p, a, morphLines(), { k: scale * 0.6, values: false });
+    if (after) drawGhost(m, m.field.resolve(morphPx(q, a)), makePen(g, scale), view);
+    drawLines(g, view, after ? morphPoints(m.field, morphPx(q, a), m.p) : m.p, a, morphLines(a), { k: scale * 0.6, values: false });
   }, [q.src, m.f.m]);
 };
 const table = (caption, heads, rows) => el('table', {}, el('caption', { className: 'vh', textContent: caption }),
@@ -484,7 +531,7 @@ const table = (caption, heads, rows) => el('table', {}, el('caption', { classNam
   el('tbody', {}, ...rows.map(([label, cells, mark]) => el('tr', { className: mark ? 'mark' : '' }, el('th', { scope: 'row', textContent: label.replace('E-line', 'E-\u2060line') }), ...cells.map((t) => el('td', { className: t === SAME ? 'same' : '', textContent: t }))))));
 
 function panelBoth() {
-  const list = have().map((side) => { const q = S.sides[side], a = result(q); return { side, q, a, amt: q.amt, v: morphed(q, a) }; });
+  const list = have().map((side) => { const q = S.sides[side], a = result(q); return { side, q, a, amt: q.amt, ...morphed(q, a) }; });
   const any = list.some((s) => moved(s.amt)), t = changesText(list), heads = list.map((s) => SIDE[s.side].name);
   $('both-lead').textContent = t.lead;
   $('both-body').textContent = t.body; $('both-body').hidden = !t.body;
@@ -498,8 +545,8 @@ function panelBoth() {
   $('both-changes').hidden = !any;
   if (any) {
     $('both-changes').replaceChildren(
-      el('h3', { textContent: 'Dina ändringar' }), table('Dina ändringar per sida', heads, Object.entries(SLIDERS).map(([k, [name]]) => [name, list.map((s) => amtText(s.amt[k])), true])),
-      el('h3', { textContent: 'Måtten före och efter' }), table('Måtten före och efter per sida', heads, CHANGE_KEYS.map((k) => [FULL[k], list.map((s) => stepText(k, s.a.v[k], s.v[k]))])));
+      el('h3', { textContent: 'Dina ändringar' }), table('Dina ändringar per sida', heads, changeRows(list).map((r) => [...r, true])),
+      el('h3', { textContent: 'Måtten före och efter' }), table('Måtten före och efter per sida', heads, changeKeys(list).map((k) => [FULL[k], list.map((s) => stepText(k, s.from[k], s.after[k]))])));
   }
   const missing = SIDES.find((s) => !S.sides[s]);
   $('both-add').hidden = !missing; $('both-diff').hidden = !!missing;
@@ -529,9 +576,9 @@ function cardData() {
   const sides = use.map((side) => {
     const q = S.sides[side], f = frame(false, q), p = mapPts(f.m, q.pts), a = result(q);
     const photo = photoTile(size, 3.2, q.src, f.m, faceRect(p, f), (g, view) => drawLines(g, view, p, a, visible(a, Object.keys(GROUPS)), { k: pair ? 1.9 : 2.3, values: false }));
-    return { side, a, photo, amt: q.amt, ...(changed && { after: morphed(q, a), before: tile(q, PAIR, 3.2, false), changed: tile(q, PAIR, 3.2, true) }) };
+    return { side, a, photo, amt: q.amt, ...(changed && { ...morphed(q, a), before: tile(q, PAIR, 3.2, false), changed: tile(q, PAIR, 3.2, true) }) };
   });
-  const diffs = pair ? diffSides(sides[0].a, sides[1].a, Object.keys(sides[0].a.v).filter((k) => !['nose', 'fold'].includes(k))) : [];
+  const diffs = pair ? diffSides(sides[0].a, sides[1].a, Object.keys(sides[0].a.v).filter((k) => !['nose', 'tip', 'fold'].includes(k))) : [];
   const qs = questions(sides, S.ctx, diffs, on.scan ? { asym: scan.asymClear() } : null);
   return { sides, diffs, changed, scan: part, notes: S.notes, qs, questions: qs.filter((q) => !S.off.has(q.id)).map((q) => q.text), date: new Date().toLocaleDateString('sv-SE') + ((use.length ? S.demo : S.scan?.demo) ? ' (exempel)' : '') };
 }
@@ -712,7 +759,7 @@ $('next-pt').onclick = () => {
 };
 for (const [id, raw] of [['pose-lvl', false], ['pose-raw', true]]) $(id).onclick = () => { S.raw = raw; render(); };
 $('face-mm').oninput = (e) => { const v = +e.target.value; S.faceMm = v >= 80 && v <= 150 ? v : null; render(); };
-$('reset').onclick = () => { P.amt = { nose: 0, upper: 0, jaw: 0, fold: 0 }; render(); };
+$('reset').onclick = () => { P.amt = { ...START }; render(); };
 $('copy').onclick = () => { S.sides[other(S.side)].amt = { ...P.amt }; render(); };
 for (const [id, before] of [['show-after', false], ['show-before', true]]) $(id).onclick = () => { S.before = before; render(); };
 $('both-add-go').onclick = showSlots;

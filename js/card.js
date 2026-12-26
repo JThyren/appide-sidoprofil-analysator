@@ -1,8 +1,9 @@
 // Konsultationskortet. Layouten skrivs en gång och ritas antingen till PDF eller PNG.
-import { explain, posture, scleraText, sidesText, changesText, GROUPS, SOURCES, SLIDERS, FULL, CHANGE_KEYS, SIDES_NOTE, ASYM3, asymText } from './text.js';
+import { explain, posture, scleraText, sidesText, changesText, GROUPS, SOURCES, MORPH_SHORT, FULL, changeKeys, SIDES_NOTE, ASYM3, asymText } from './text.js';
 import { COLORS, fmt, plain } from './overlay.js';
 import { ASSUMED_FACE_MM, REF } from './geometry.js';
 import { SIDE } from './sides.js';
+import { CONTROLS, moves } from './morph.js';
 
 const INK = '#2b0f14', SOFT = '#6d555a', RULE = '#e3d3d0';
 
@@ -22,8 +23,10 @@ const wrap = (d, s, w, size, bold) => {
 const refText = (r) => (r.ref ? `${fmtRef(r.ref[0])} till ${fmtRef(r.ref[1])}${r.unit.trim() === '°' ? '°' : ''}` : '');
 const fmtRef = (v) => (v < 0 ? `−${-v}` : String(v));
 const plusMinus = (err) => `± ${Math.max(1, Math.round(err))}`;
-const unitOf = (key) => (key === 'nla' ? '°' : ' mm');
-const numText = (key, v) => (key === 'nla' ? plain(v) : fmt(v));
+const isAngle = (key) => key === 'nla' || key === 'gonial';
+const unitOf = (key) => (isAngle(key) ? '°' : ' mm');
+// Avstånd skrivs utan tecken, lägen mot en linje med.
+const numText = (key, v) => (isAngle(key) || ['throat', 'sag', 'fold'].includes(key) ? plain(v) : fmt(v));
 export const valueText = (r) => `${numText(r.key, r.value)} ${plusMinus(r.err)}${r.unit}`;
 export const diffText = (q) => `${plain(q.diff)} ${plusMinus(q.err)}${unitOf(q.key)}`;
 export const oneText = (key, v) => `${numText(key, v)}${unitOf(key)}`;
@@ -33,11 +36,14 @@ export const stepText = (key, from, to, arrow = '→') => {
   return a === b ? `${b}${unitOf(key)}` : `${a} ${arrow} ${b}${unitOf(key)}`;
 };
 export const SAME = 'Oförändrad';
-export const amtText = (v) => (v ? `${v > 0 ? '+' : '−'}${String(Math.abs(v)).replace('.', ',')} mm` : SAME);
+export const amtText = (v, unit = ' mm') => (v ? `${v > 0 ? '+' : '−'}${String(Math.abs(v)).replace('.', ',')}${unit}` : SAME);
+// Reglagen som är ändrade på någon av sidorna: [namn, text per sida]. list: [{ amt }].
+export const changeRows = (list) => Object.keys(MORPH_SHORT).filter((k) => list.some((s) => moves(s.amt).includes(k)))
+  .map((k) => [MORPH_SHORT[k], list.map((s) => amtText(s.amt[k], CONTROLS[k][3]))]);
 export { refText };
 
 // c: { sides, diffs, changed, date, questions: [text], notes }
-// sides: en eller två { side, a, amt, after, photo, before, changed }, där after är måtten efter reglagen
+// sides: en eller två { side, a, amt, from, after, photo, before, changed }, där from och after är måtten före och efter reglagen
 // och bilderna är canvas med proportionerna i PHOTO (en sida) eller PAIR.
 // scan: { before, after, map, rows, asym, changes, scaled } från 3D-läget, eller null. Minst ett av sides och scan finns.
 export const PHOTO = { w: 286, h: 330 };
@@ -186,12 +192,19 @@ export function layoutCard(d, c) {
   }
 
   let cols = [R], heads = [];
+  // Ny sida när höjden h inte får plats. cont: mitt i en tabell, så kolumnrubrikerna upprepas.
+  const room = (h, cont) => {
+    if (y + h <= d.height - 26) return;
+    d.line(M, y, R, y, RULE); d.page(); head('Mina ändringar, fortsättning'); y = 72;
+    if (cont && heads.length) { heads.forEach((t, i) => right(t, cols[i], y, 9, { color: SOFT })); y += 6; }
+  };
   const row = (label, cells) => {
+    room(16, true);
     d.line(M, y, R, y, RULE); y += 10.5;
     d.text(label, M, y, 10, { color: INK });
     cells.forEach((t, i) => right(t, cells.length === 1 ? R : cols[i], y, 10, { bold: t !== SAME, color: t === SAME ? SOFT : INK })); y += 3.5;
   };
-  const section = (title) => { y += 12; d.text(title, M, y, 11, { bold: true, color: INK }); heads.forEach((t, i) => right(t, cols[i], y, 9, { color: SOFT })); y += 6; };
+  const section = (title) => { room(54); y += 12; d.text(title, M, y, 11, { bold: true, color: INK }); heads.forEach((t, i) => right(t, cols[i], y, 9, { color: SOFT })); y += 6; };
 
   if (c.changed) photoChanges();
   if (c.scan && !only3) { d.page(); head('3D-skanning av huvudet'); scanTop(72); }
@@ -212,7 +225,7 @@ export function layoutCard(d, c) {
   // Egen sida med ändringarna: original och ändrad bild för varje sida, och vad som är flyttat.
   function photoChanges() {
     d.page(); head('Mina ändringar på bilderna');
-    d.text('Egen visualisering. Bilden är flyttad i sidled och visar inte hur en behandling skulle bli.', M, 66, 9.5, { color: SOFT });
+    d.text('Egen visualisering. Reglagen flyttar bilden och visar inte hur en behandling skulle bli.', M, 66, 9.5, { color: SOFT });
     y = 88;
     const tile = (img, label, x, top) => { d.text(label, x, top, 10.5, { bold: true, color: INK }); d.image(img, x, top + 6, PAIR.w, PAIR.h); };
     if (pair) {
@@ -225,12 +238,12 @@ export function layoutCard(d, c) {
 
     cols = pair ? [M + 390, R] : [R]; heads = pair ? c.sides.map((s) => SIDE[s.side].name) : [];
     section('Reglagen');
-    for (const k in SLIDERS) row(SLIDERS[k][0], c.sides.map((s) => amtText(s.amt[k])));
+    for (const [name, cells] of changeRows(c.sides)) row(name, cells);
     y += 6; section('Måtten före och efter');
-    for (const k of CHANGE_KEYS) row(FULL[k], c.sides.map((s) => stepText(k, s.a.v[k], s.after[k], 'till')));
+    for (const k of changeKeys(c.sides)) row(FULL[k], c.sides.map((s) => stepText(k, s.from[k], s.after[k], 'till')));
     d.line(M, y, R, y, RULE); y += 16;
     if (!pair) return;
-    const t = changesText(c.sides);
+    const t = changesText(c.sides); room(39);
     for (const l of wrap(d, `${t.lead} ${t.body}`, W, 9.5)) { d.text(l, M, y, 9.5, { color: INK }); y += 13; }
   }
 }

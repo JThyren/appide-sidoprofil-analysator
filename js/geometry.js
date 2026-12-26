@@ -74,12 +74,18 @@ export function measure(p, dir, mmPerPx) {
     tvlLi: ahead(p.li, p.sn),
     tvlPog: ahead(p.pog, p.sn),
     nose: ahead(p.pn, p.sn),
+    tip: ahead(p.pn, p.n),
     eLs: aheadOfLine(p.ls, p.pn, p.pog, dir) * mmPerPx,
     eLi: aheadOfLine(p.li, p.pn, p.pog, dir) * mmPerPx,
     nla: angleAt(p.sn, p.cm, p.ls),
     vector: ahead(p.ch, p.co),
     fold: -aheadOfLine(p.sm, p.li, p.pog, dir) * mmPerPx,
   };
+}
+
+// Käkvinkel och hals. ramus: punkten uppe vid örat som käkens bakkant räknas från.
+export function measureJaw(p, ramus, mmPerPx) {
+  return { gonial: angleAt(p.go, ramus, p.me), throat: hyp(p.me.x - p.c.x, p.me.y - p.c.y) * mmPerPx };
 }
 
 const rotateAll = (p, rot, c) => {

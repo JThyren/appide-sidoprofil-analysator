@@ -6,7 +6,10 @@
 //    programmering. Det är robustare än att leta kanter lokalt.
 // 3. Läser av punkterna som toppar och dalar på konturen.
 //
-// Punkter inne i ansiktet (hornhinna, kind) syns inte på konturen och placeras
+// Halsen spåras för sig, från haktippen och nedåt, eftersom konturen där går bakåt i stället
+// för nedåt och kragen ofta stör.
+//
+// Punkter inne i ansiktet (hornhinna, kind, käkvinkel) syns inte på konturen och placeras
 // därför bara ungefärligt. De markeras som 'guess'.
 
 // Genomsnittligt läge relativt öronpunkten, i enheter av avståndet öra–ögonhåla.
@@ -15,6 +18,7 @@ export const TEMPLATE = {
   n: [1.23, -0.33], pn: [1.55, 0.27], cm: [1.45, 0.36], sn: [1.33, 0.39],
   ls: [1.35, 0.57], li: [1.31, 0.74], sm: [1.23, 0.86], pog: [1.25, 1.03],
   co: [1.08, -0.24], ch: [1.06, 0.06],
+  me: [1.1, 1.22], c: [0.62, 1.5], go: [0.22, 0.86],
 };
 
 export function templatePoints(por, or, dir) {
@@ -56,17 +60,20 @@ const nearest = (c, a, b, d) => {
   return Math.sqrt(m);
 };
 
-// img: {data, width, height} (RGBA) där skallen redan är vågrät.
-// Returnerar kontur i framåtkoordinater: f[row] för y = y0 + row, eller null.
-export function traceContour(img, por, or, dir) {
+// Färgmodell för ansikte och bakgrund. img: {data, width, height} (RGBA), skallen vågrät.
+function colourModel(img, por, or, dir) {
   const { data, width: W, height: H } = img;
   const L = Math.abs(or.x - por.x);
   const y0 = Math.max(0, Math.round(por.y - 0.75 * L)), y1 = Math.min(H - 1, Math.round(por.y + 1.45 * L));
   // u = framåtavstånd från örat i pixlar
   const uMax = Math.floor(dir > 0 ? W - 1 - por.x : por.x);
-  const u0 = Math.round(0.62 * L), u1 = Math.min(uMax, Math.round(2.1 * L));
-  if (y1 - y0 < L || u1 - u0 < 0.7 * L) return null;
   const idx = (u, y) => (y * W + Math.round(por.x + dir * u)) * 4;
+  const u0 = Math.round(0.62 * L);
+  let u1 = Math.min(uMax, Math.round(2.1 * L));
+  // Slutar fotot strax framför näsan ligger bakgrundsremsan annars utanför bildkanten.
+  const seen = (u) => { let k = 0, n = 0; for (let y = y0; y <= y1; y += 8, n++) if (data[idx(u, y) + 3] > 200) k++; return k > 0.8 * n; };
+  while (u1 - u0 >= 0.7 * L && !seen(u1)) u1--;
+  if (y1 - y0 < L || u1 - u0 < 0.7 * L) return null;
 
   // Opponentfärger: ljushet vägs ned så att skuggor stör mindre.
   const feat = (i) => {
@@ -89,8 +96,12 @@ export function traceContour(img, por, or, dir) {
   }
   if (face.length < 150 || bg.length < 60) return null;
   const cf = kmeans(face, 5), cb = kmeans(bg, 4);
-  if (!cf || !cb) return null;
+  return cf && cb ? { data, H, L, y0, y1, u0, u1, idx, feat, cf, cb } : null;
+}
 
+// Bästa sammanhängande kant i rutan, rad för rad. jump(r) = [största hopp, kostnad per pixel].
+// start: kolumn som första raden måste börja i, eller null.
+function seam({ data, L, idx, feat, cf, cb }, { y0, y1, u0, u1, jump, start = null }) {
   const rows = y1 - y0 + 1, cols = u1 - u0 + 1;
   // Kumulativ kostnad: allt bakom kanten ska likna ansikte, allt framför bakgrund.
   const cost = new Float32Array(rows * cols);
@@ -115,14 +126,12 @@ export function traceContour(img, por, or, dir) {
       cost[base + c] = behind + front - Math.min(g, 160) / 160 * 2.5;
     }
   }
-  // Viterbi. Näsans undersida är nästan vågrät, så stora hopp måste vara möjliga men kosta.
-  // Panna och näsrygg är däremot aldrig vågräta: där hålls kanten i strama tyglar så att
-  // den inte viker in i skuggan kring ögat.
-  const wide = Math.max(3, Math.round(L * 0.09)), calm = Math.round(por.y + 0.1 * L) - y0;
+  if (start != null) for (let c = 0; c < cols; c++) if (Math.abs(c + u0 - start) > 0.03 * L) cost[c] += 1e6;
+  // Viterbi.
   let prev = cost.slice(0, cols);
   const from = new Int16Array(rows * cols);
   for (let r = 1; r < rows; r++) {
-    const J = r < calm ? 3 : wide, pen = r < calm ? 1.2 : 0.45;
+    const [J, pen] = jump(r);
     const cur = new Float32Array(cols);
     for (let c = 0; c < cols; c++) {
       let m = Infinity, mi = c;
@@ -154,6 +163,48 @@ export function traceContour(img, por, or, dir) {
     edge[r] = Math.min(1, sw / 200);
   }
   return { f, y0, edge, L };
+}
+
+// Returnerar kontur i framåtkoordinater: f[row] för y = y0 + row, eller null.
+export function traceContour(img, por, or, dir, model = colourModel(img, por, or, dir)) {
+  if (!model) return null;
+  const { L, y0, y1, u0, u1 } = model;
+  // Näsans undersida är nästan vågrät, så stora hopp måste vara möjliga men kosta.
+  // Panna och näsrygg är däremot aldrig vågräta: där hålls kanten i strama tyglar så att
+  // den inte viker in i skuggan kring ögat.
+  const wide = Math.max(3, Math.round(L * 0.09)), calm = Math.round(por.y + 0.1 * L) - y0;
+  return seam(model, { y0, y1, u0, u1, jump: (r) => (r < calm ? [3, 1.2] : [wide, 0.45]) });
+}
+
+// Från haktippen ned över hakans undersida till halsen. Ger punkterna me och c, eller null.
+export function traceNeck(model, por, pog, dir) {
+  const { L, H } = model, y0 = Math.round(pog.y), start = dir * (pog.x - por.x);
+  const y1 = Math.min(H - 1, Math.round(por.y + 2.1 * L)), u0 = Math.round(0.1 * L), u1 = Math.min(model.u1, Math.round(start + 0.35 * L));
+  if (y1 - y0 < 0.6 * L) return null;
+  const wide = Math.max(4, Math.round(L * 0.16));
+  const con = seam(model, { y0, y1, u0, u1, start, jump: () => [wide, 0.2] }), f = smooth(con.f, Math.max(1, L * 0.008)), N = f.length;
+  // Störst avstånd bakom (+) eller framför (−) kordan mellan två rader.
+  // Är rundningen flack väljs mitten av den, inte en slumpmässig ände.
+  const far = (a, b, sign) => {
+    const dy = b - a, dx = f[b] - f[a], len = Math.hypot(dx, dy) || 1;
+    const v = (r) => (sign * ((f[a] - f[r]) * dy + (r - a) * dx)) / len;
+    let m = -Infinity, lo = a, hi = a;
+    for (let r = a; r <= b; r++) m = Math.max(m, v(r));
+    for (lo = a; lo < b && v(lo) < 0.93 * m; lo++);
+    for (hi = b; hi > lo && v(hi) < 0.93 * m; hi--);
+    return [Math.round((lo + hi) / 2), m];
+  };
+  let me = 0, c = 0, cd = 0;
+  for (let i = 0; i < 3; i++) {
+    [c, cd] = far(me, N - 1, 1); if (c <= me) return null;
+    // Hakans rundning, inte hela undersidan: sök bara en bit bakom haktippen.
+    let e = 1; while (e < c && f[e] > f[0] - 0.42 * L) e++;
+    [me] = far(0, e, -1);
+  }
+  const run = f[me] - f[c], drop = (c - me) / L;
+  if (cd < 0.07 * L || run < 0.2 * L || run > 1.1 * L || drop > 0.6 || c > N - 0.08 * L) return null;
+  const at = (r) => ({ x: por.x + dir * f[r], y: y0 + r });
+  return { me: at(me), c: at(c), line: Array.from(f, (_, r) => at(r)) };
 }
 
 const smooth = (a, s) => {
@@ -267,18 +318,30 @@ const ORDER = ['n', 'pn', 'cm', 'sn', 'ls', 'li', 'sm', 'pog'];
 export function detect(img, por, or) {
   const dir = or.x >= por.x ? 1 : -1;
   const fallback = { pts: templatePoints(por, or, dir), found: [], contour: null, quality: 'none' };
-  const con = traceContour(img, por, or, dir);
+  const model = colourModel(img, por, or, dir), con = traceContour(img, por, or, dir, model);
   if (!con) return fallback;
   const lm = landmarksFromContour(con, por, or, dir);
   if (!lm) return fallback;
   // Rimlighet: ordningen uppifrån och ned måste stämma, annars är konturen fel.
   for (let i = 1; i < ORDER.length; i++) if (lm.pts[ORDER[i]].y <= lm.pts[ORDER[i - 1]].y) return fallback;
-  const contour = [];
-  for (let r = 0; r < con.f.length; r += 1) contour.push({ x: por.x + dir * con.f[r], y: con.y0 + r });
+  const hits = lm.found.length; // innan hals och käkvinkel läggs till
+  const contour = [], neck = lm.found.includes('pog') ? traceNeck(model, por, lm.pts.pog, dir) : null;
+  const last = neck ? Math.round(lm.pts.pog.y) - con.y0 : con.f.length;
+  for (let r = 0; r < last; r += 3) contour.push({ x: por.x + dir * con.f[r], y: con.y0 + r });
+  const { me, c, go } = lm.pts, tpl = TEMPLATE;
+  if (neck) {
+    contour.push(...neck.line);
+    lm.pts.me = neck.me; lm.pts.c = neck.c; lm.found.push('me', 'c');
+  } else {
+    // Mallens hals, men upphängd i den haka som hittades.
+    const dx = lm.pts.pog.x - (por.x + dir * tpl.pog[0] * con.L), dy = lm.pts.pog.y - (por.y + tpl.pog[1] * con.L);
+    lm.pts.me = { x: me.x + dx, y: me.y + dy }; lm.pts.c = { x: c.x + dx * 0.5, y: c.y + dy };
+  }
+  lm.pts.go = { x: go.x, y: por.y + 0.68 * (lm.pts.me.y - por.y) };
   // Kvaliteten avgörs av de otydligaste delarna mellan näsrot och haka, inte av snittet.
   const a = Math.max(0, Math.round(lm.pts.n.y - con.y0)), b = Math.round(lm.pts.pog.y - con.y0);
   const e = Array.from(con.edge.slice(a, b + 1)).sort((x, y) => x - y);
   const contrast = e[Math.floor(e.length * 0.15)] ?? 0;
-  const quality = contrast > 0.35 && lm.found.length >= 7 ? 'good' : 'weak';
+  const quality = contrast > 0.35 && hits >= 7 ? 'good' : 'weak';
   return { ...lm, contour, quality, contrast };
 }

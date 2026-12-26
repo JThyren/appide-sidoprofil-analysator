@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { analyse } from '../js/geometry.js';
 import { DEMO_TRUTH } from '../js/demo.js';
 import { SIDE, SIDES, other, moved, sameAmt, diffSides } from '../js/sides.js';
-import { questions, sidesText, changesText, DIFF_KEYS, FULL, CHANGE_KEYS } from '../js/text.js';
-import { stepText, layoutCard, amtText } from '../js/card.js';
+import { questions, sidesText, changesText, DIFF_KEYS, FULL, CHANGE_KEYS, changeKeys, MORPH_SHORT } from '../js/text.js';
+import { stepText, layoutCard, amtText, changeRows, SAME } from '../js/card.js';
 import { pdfDoc } from '../js/pdf.js';
+import { START } from '../js/morph.js';
 
 const { por, or, ...truth } = DEMO_TRUTH;
 // shift: hur många mm punkterna flyttas framåt.
@@ -36,7 +37,7 @@ test('orbital vector jämförs inte om ena sidan saknar punkterna', () => {
 });
 
 test('ändringar jämförs mellan sidorna', () => {
-  const none = { upper: 0, jaw: 0, fold: 0 }, jaw = { ...none, jaw: 3 }, two = (a, b) => changesText([{ side: 'right', amt: a }, { side: 'left', amt: b }]).lead;
+  const none = { ...START }, jaw = { ...none, jaw: 3 }, two = (a, b) => changesText([{ side: 'right', amt: a }, { side: 'left', amt: b }]).lead;
   assert.equal(moved(none), false); assert.equal(moved({ ...none, fold: -0.5 }), true); assert.equal(sameAmt(jaw, { ...jaw }), true);
   assert.match(two(none, none), /inte ändrat något/); assert.match(two(none, jaw), /bara ändrat vänster/);
   assert.match(two(jaw, jaw), /samma ändringar/); assert.match(two(jaw, { ...none, jaw: 5 }), /olika mycket/);
@@ -56,7 +57,7 @@ test('frågor slås ihop, och en fråga som bara gäller ena sidan säger vilken
 });
 
 const card = (sides, more = {}) => ({ diffs: [], questions: ['En fråga?'], notes: '', date: '2026-01-01', changed: false, ...more, sides });
-const entry = (name) => { const a = side(name); return { side: name, a, amt: { upper: 0, jaw: 2, fold: 0 }, after: a.v }; };
+const entry = (name) => { const a = side(name); return { side: name, a, amt: { ...START, jaw: 2 }, from: a.v, after: a.v }; };
 function draw(c) {
   const seen = [[]], doc = { ...pdfDoc(), text(s) { seen.at(-1).push(s); }, line() {}, image() {}, page() { seen.push([]); } };
   layoutCard(doc, c); return seen;
@@ -84,4 +85,26 @@ test('PDF:en får en sida per page() och giltiga hänvisningar', async () => {
   const at = +s.match(/startxref\n(\d+)/)[1], offs = [...s.slice(at).matchAll(/^(\d{10}) 00000 n/gm)].map((m) => +m[1]);
   offs.forEach((o, i) => assert.ok(s.startsWith(`${i + 1} 0 obj`, o)));
   for (const m of s.match(/\/Kids \[(.*?)\]/)[1].matchAll(/(\d+) 0 R/g)) assert.match(s.slice(offs[m[1] - 1], offs[m[1] - 1] + 40), /\/Type \/Page /);
+});
+
+test('hudens stramhet räknas inte som en ändring, och bara använda reglage listas', () => {
+  assert.equal(moved({ ...START, tight: 20 }), false);
+  const rows = changeRows([{ amt: { ...START, jaw: 4, rot: -2 } }, { amt: { ...START, angleV: 3 } }]);
+  assert.deepEqual(rows, [['Underkäke', ['+4 mm', SAME]], ['Underkäkens vridning', ['−2°', SAME]], ['Käkvinkel nedåt', [SAME, '+3 mm']]]);
+  const from = { ...side('right').v, gonial: 125, throat: 45 };
+  assert.deepEqual(changeKeys([{ from, after: from }]), CHANGE_KEYS);
+  assert.deepEqual(changeKeys([{ from, after: { ...from, gonial: 118 } }]), [...CHANGE_KEYS, 'gonial']);
+  assert.equal(stepText('gonial', 125, 118), '125 → 118°');
+});
+
+test('alla reglage samtidigt får plats på kortet', () => {
+  const amt = Object.fromEntries(Object.keys(START).map((k) => [k, 2]));
+  const sides = [entry('right'), entry('left')].map((s) => ({ ...s, amt, from: { ...s.a.v, gonial: 125, throat: 45 }, after: { ...s.a.v, gonial: 118, throat: 50 } }));
+  const low = [], doc = { ...pdfDoc(), text(s, x, y) { low.push(y); }, line() {}, image() {}, page() {} };
+  layoutCard(doc, card(sides, { changed: true }));
+  assert.ok(Math.max(...low) < doc.height - 10);
+  const text = draw(card(sides, { changed: true })).flat();
+  for (const k in MORPH_SHORT) assert.ok(text.includes(MORPH_SHORT[k]), k);
+  const last = draw(card(sides, { changed: true })).at(-1); assert.ok(last.includes('Höger') && last.includes('Vänster'));
+  assert.ok(text.includes(FULL.gonial) && text.includes(FULL.throat));
 });

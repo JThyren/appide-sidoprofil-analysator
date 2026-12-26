@@ -28,7 +28,18 @@ for (const dir of [1, -1]) for (const noise of [0, 40]) test(`hittar konturpunkt
     const mm = Math.hypot((dir * (r.pts[id].x - por.x)) / k - TRUE[id][0], (r.pts[id].y - por.y) / k - TRUE[id][1]);
     assert.ok(mm < 3.5, `${id}: ${mm.toFixed(1)} mm`);
   }
-  assert.ok(!r.found.includes('co') && !r.found.includes('ch'));
+  assert.ok(!r.found.includes('co') && !r.found.includes('ch') && !r.found.includes('go'));
+  // Hakans rundning och halsvinkeln är mjuka hörn, så kravet är lösare.
+  for (const [id, x, y] of [['me', 84, 95], ['c', 46, 113]]) {
+    assert.ok(r.found.includes(id), id);
+    const mm = Math.hypot((dir * (r.pts[id].x - por.x)) / k - x, (r.pts[id].y - por.y) / k - y); assert.ok(mm < 6, `${id}: ${mm.toFixed(1)} mm`);
+  }
+});
+
+test('ett foto som slutar strax framför näsan går också att läsa', () => {
+  const { img, por, or, k } = image(1, 20), cut = por.x + 1.9 * 76 * k;
+  for (let y = 0; y < img.height; y++) for (let x = Math.round(cut); x < img.width; x++) img.data[(y * img.width + x) * 4 + 3] = 0;
+  assert.equal(detect(img, por, or).quality, 'good');
 });
 
 test('enfärgad bild ger mallen och säger att inget hittades', () => {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Sidoprofil</title>
-<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You add one photo of the right side and one of the left, level each to the skull, adjust ten landmarks, read reference lines and angles, try four limited sliders (nose, upper lip, jaw, chin fold) per side, compare both sides and save a consultation card as PDF. Also opens 3D head scans (OBJ, GLB, PLY, STL) with movable light, contour lines, shape sliders and an asymmetry map. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
+<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You add one photo of the right side and one of the left, level each to the skull, adjust thirteen landmarks, read reference lines and angles, test nose, jaw, chin, lip and implant changes with separate sliders per side, compare both sides and save a consultation card as PDF. Also opens 3D head scans (OBJ, GLB, PLY, STL) with movable light, contour lines, shape sliders and an asymmetry map. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
 <!--pwa-->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
@@ -238,14 +238,18 @@
 
     <section data-for="morph">
       <h2>Testa förändringar</h2>
-      <p>Varje sida har egna reglage. Du kan ändra näsa, läpp och haka samtidigt. Panna och ögon är låsta. Reglagen flyttar bilden i sidled och visar geometri, inte hur en behandling skulle bli.</p>
+      <p>Varje sida har egna reglage.</p>
       <h3>Referenslinjer</h3>
       <div id="lines" class="picks" role="group" aria-label="Referenslinjer"></div>
       <p class="fine">Välj en eller flera. Med en enda linje står måtten i bilden, annars bara i listan under reglagen.</p>
-      <div id="sliders" class="slides"></div>
-      <div class="act"><button id="reset" type="button">Nollställ</button><button id="copy" type="button"></button></div>
+      <h3>Reglage</h3>
+      <div id="morph-tabs" class="tabs" role="tablist" aria-label="Del av ansiktet"></div>
+      <div id="morph-loose" class="note stack" hidden></div>
+      <div id="sliders" class="slides" role="tabpanel"></div>
+      <div class="act"><button id="reset" type="button">Nollställ alla reglage</button><button id="copy" type="button"></button></div>
       <dl id="delta" class="delta"></dl>
-      <p class="fine">Mjukdelar följer sällan tänder och ben fullt ut, och en operation flyttar oftast käken även i höjdled. Be läkaren visa en riktig planering.</p>
+      <div id="morph-notes" class="stack"></div>
+      <p class="fine">Reglagen anger hur långt ben, tänder eller implantat flyttas. Hur mycket huden följer med är genomsnitt från studier, och skillnaden mellan personer är stor. Bilden visar en möjlig riktning, inte hur en behandling skulle bli. Be läkaren visa en riktig planering.</p>
     </section>
 
     <section data-for="both">

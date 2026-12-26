@@ -1,4 +1,5 @@
 // Höger och vänster sida: namn, riktning och jämförelse. Ren beräkning utan DOM.
+import { moves } from './morph.js';
 
 // dir: åt vilket håll näsan pekar i en bild som inte är spegelvänd (se geometry.js).
 export const SIDE = {
@@ -8,7 +9,7 @@ export const SIDE = {
 export const SIDES = Object.keys(SIDE);
 export const other = (side) => (side === 'right' ? 'left' : 'right');
 
-export const moved = (amt) => Object.values(amt).some((v) => v !== 0);
+export const moved = (amt) => moves(amt).length > 0;
 export const sameAmt = (a, b) => Object.keys(a).every((k) => a[k] === b[k]);
 
 // right, left: resultat från analyse(). diff > 0 betyder längre fram (eller större vinkel) på höger sida.

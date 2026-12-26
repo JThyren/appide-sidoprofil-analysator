@@ -1,5 +1,5 @@
 // Gör appen körbar utan nät. Höj VERSION när någon fil ändras.
-const VERSION = 'sidoprofil-6';
+const VERSION = 'sidoprofil-7';
 const FILES = [
   './', 'css/app.css', 'fonts/schibsted-grotesk-latin-wght-normal.woff2', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

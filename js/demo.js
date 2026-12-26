@@ -7,13 +7,14 @@ export const DEMO_TRUTH = {
   por: [0, 0], or: [74, 0],
   n: [95.5, -26], pn: [120, 21], cm: [109.5, 28.8], sn: [101.5, 31], ls: [105, 44.5],
   li: [100.5, 57], sm: [91.5, 66.5], pog: [92, 82], co: [83, -17], ch: [80, 5],
+  me: [83.5, 95], c: [45.5, 118.5], go: [24, 67],
 };
 
 export const FRONT = [
   [72, -101], [86, -86], [95.5, -69], [100, -53], [100.5, -42], [98, -33], [95.5, -26], [98, -17], [104, -5], [111, 8],
   [117, 16], [120, 21], [118.6, 25.8], [114, 28], [109.5, 28.8], [105, 29.4], [101.5, 31], [101.6, 36], [104, 41], [105, 44.5],
   [103.4, 48], [98.6, 50.6], [100.2, 53.6], [100.5, 57], [97, 62], [91.5, 66.5], [90.4, 71], [91.8, 77], [92, 82], [89.6, 89],
-  [82, 95], [70, 98], [56, 101], [47, 106], [43, 115], [41, 135], [42, 160], [52, 190], [70, 215],
+  [83.5, 95], [77, 101], [67, 108], [55, 113.8], [46.5, 119], [42.5, 128], [41, 142], [42.5, 162], [52, 190], [70, 215],
 ];
 
 function spline(g, pts, move = true) {
@@ -50,8 +51,8 @@ export function drawHead(g, { gaze = 0, jaw = 0, cheek = 0 } = {}) {
   g.save(); g.clip(head);
   // Skugga under käken och ned över halsen
   g.fillStyle = shade; g.beginPath();
-  g.moveTo(92, 92); g.bezierCurveTo(70, 97, 46, 92, 26, 68); g.bezierCurveTo(14, 50, 8, 34, 4, 22);
-  g.lineTo(-60, 30); g.lineTo(-90, 215); g.lineTo(20, 215); g.bezierCurveTo(14, 160, 26, 120, 60, 112); g.lineTo(98, 100); g.closePath(); g.fill();
+  g.moveTo(92, 92); g.bezierCurveTo(70, 98, 48, 91, 27, 71); g.bezierCurveTo(17, 61, 9, 38, 4, 22);
+  g.lineTo(-60, 30); g.lineTo(-90, 215); g.lineTo(20, 215); g.bezierCurveTo(14, 170, 22, 134, 58, 126); g.lineTo(98, 112); g.closePath(); g.fill();
   // Kindens skuggplan och ljuset längs framkanten
   g.fillStyle = 'rgba(185,124,98,.45)'; g.beginPath();
   g.moveTo(10, -30); g.bezierCurveTo(40, 0, 66 + cheek, 20, 72 + cheek, 52); g.bezierCurveTo(66 + cheek, 78, 50, 90, 30, 74); g.bezierCurveTo(10, 50, 4, 20, 0, 0); g.closePath(); g.fill();
@@ -107,7 +108,7 @@ export function demoPhoto({ width = 1500, height = 1500, tilt = DEMO_TILT, dir =
   let m = similarity(-tilt * RAD, height / 350, { x: 0, y: 0 }, { x: width * 0.44, y: height * 0.46 });
   if (dir < 0) m = [-m[0], m[1], -m[2], m[3], width - m[4], m[5]];
   g.setTransform(...m); drawHead(g, shape); g.setTransform(1, 0, 0, 1, 0, 0);
-  const at = (id) => { const [x, y] = bend(DEMO_TRUTH[id], jaw); return apply(m, { x: id === 'ch' ? x + cheek : x, y }); };
+  const at = (id) => { const [x, y] = id === 'go' ? DEMO_TRUTH.go : bend(DEMO_TRUTH[id], jaw); return apply(m, { x: id === 'ch' ? x + cheek : x, y }); };
   const iris = apply(m, { x: 80.6, y: -11.6 - gaze }), lid = apply(m, { x: 80.6, y: -11.5 });
   return { canvas: c, por: at('por'), or: at('or'), iris, lid, at };
 }
