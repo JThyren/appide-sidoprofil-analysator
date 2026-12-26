@@ -13,8 +13,9 @@ function levelFrom(e) {
   return { roll, tilt };
 }
 
-// Löser ut med { canvas, levelKnown } eller null om användaren stänger.
-export async function openCamera() {
+// shots: [{ dir, title }] i den ordning bilderna tas. dir vänder ramen åt samma håll som näsan.
+// Löser ut med [{ canvas, levelKnown }], en per tagen bild. Kortare än shots om användaren stänger.
+export async function openCamera(shots) {
   const dlg = $('camera'), video = $('cam-video'), bubble = $('cam-bubble'), msg = $('cam-msg'), count = $('cam-count');
   let motionOk = true;
   try { if (typeof DeviceMotionEvent?.requestPermission === 'function') motionOk = (await DeviceMotionEvent.requestPermission()) === 'granted'; } catch { motionOk = false; }
@@ -59,22 +60,31 @@ export async function openCamera() {
     setTimeout(() => { if (!seen) { $('cam-level').hidden = true; msg.textContent = 'Vattenpasset är inte tillgängligt här. Rikta ramen efter något lodrätt, till exempel en dörrkarm.'; } }, 1200);
   }
   msg.textContent = motionOk ? '' : 'Vattenpasset är avstängt. Rikta ramen efter något lodrätt, till exempel en dörrkarm.';
-  dlg.classList.remove('level'); dlg.showModal();
+  const taken = [], aim = () => {
+    const s = shots[taken.length];
+    dlg.classList.toggle('left', s.dir < 0);
+    $('cam-side').textContent = s.title; $('cam-side').hidden = !s.title;
+  };
+  aim(); dlg.classList.remove('level'); dlg.showModal();
 
   return new Promise((resolve) => {
-    let timer = null;
-    const done = (r) => {
+    let timer = null, busy = false;
+    const done = () => {
       clearInterval(timer); removeEventListener('devicemotion', onMotion);
       stream.getTracks().forEach((t) => t.stop()); video.srcObject = null; audio?.close?.();
-      dlg.onclose = null; if (dlg.open) dlg.close(); count.textContent = ''; resolve(r);
+      dlg.onclose = null; if (dlg.open) dlg.close(); count.textContent = ''; resolve(taken);
     };
     const shoot = () => {
+      busy = true;
       const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight;
       c.getContext('2d').drawImage(video, 0, 0); beep(1320, 0.2);
       const levelKnown = !!lvl && Math.abs(lvl.roll) < 1.5;
-      setTimeout(() => done({ canvas: c, levelKnown }), 180);
+      taken.push({ canvas: c, levelKnown });
+      // Kort paus, så att ett dubbeltryck inte tar nästa sida av misstag.
+      if (taken.length < shots.length) { aim(); setTimeout(() => { busy = false; }, 900); } else setTimeout(done, 180);
     };
     const run = (secs) => {
+      if (busy) return;
       clearInterval(timer);
       if (!secs) return shoot();
       let n = secs; count.textContent = n; beep(660);
@@ -86,7 +96,7 @@ export async function openCamera() {
     $('cam-shoot').onclick = () => run(0);
     $('cam-timer').onclick = () => run(10);
     $('cam-flip').onclick = async () => { facing = facing === 'environment' ? 'user' : 'environment'; await start().catch(() => {}); };
-    $('cam-close').onclick = () => done(null);
-    dlg.onclose = () => done(null);
+    $('cam-close').onclick = done;
+    dlg.onclose = done;
   });
 }

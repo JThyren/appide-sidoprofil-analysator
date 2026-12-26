@@ -56,8 +56,8 @@ test('jämförelsen säger bara utanför när osäkerheten tillåter', () => {
 
 test('negativ orbital vector varnar på Barcelona Line, men bara när ögat är kontrollerat', () => {
   const o = { lvl: pts, raw: pts, dir: 1, faceMm: 117, pitch: 0 };
-  const a = analyse(o); assert.equal(a.vector, 'negative'); assert.equal(explain('bl', a).warn.length, 1); assert.ok(questions(a, {}).some((q) => q.id === 'vector'));
-  const b = analyse({ ...o, eyeChecked: false }); assert.equal(b.vector, 'unknown'); assert.equal(explain('bl', b).warn.length, 0); assert.ok(!questions(b, {}).some((q) => q.id === 'vector'));
+  const a = analyse(o); assert.equal(a.vector, 'negative'); assert.equal(explain('bl', a).warn.length, 1); assert.ok(questions([{ side: 'right', a }], {}).some((q) => q.id === 'vector'));
+  const b = analyse({ ...o, eyeChecked: false }); assert.equal(b.vector, 'unknown'); assert.equal(explain('bl', b).warn.length, 0); assert.ok(!questions([{ side: 'right', a: b }], {}).some((q) => q.id === 'vector'));
   for (const g in GROUPS) for (const x of [a, b]) assert.ok(explain(g, x).lead);
 });
 

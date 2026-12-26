@@ -1,9 +1,9 @@
 // Gör appen körbar utan nät. Höj VERSION när någon fil ändras.
-const VERSION = 'sidoprofil-2';
+const VERSION = 'sidoprofil-3';
 const FILES = [
   './', 'css/app.css', 'fonts/schibsted-grotesk-latin-wght-normal.woff2', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
-  ...['app', 'camera', 'card', 'demo', 'detect', 'exif', 'geometry', 'helvetica', 'morph', 'overlay', 'pdf', 'sclera', 'stage', 'text'].map((n) => `js/${n}.js`),
+  ...['app', 'camera', 'card', 'demo', 'detect', 'exif', 'geometry', 'helvetica', 'morph', 'overlay', 'pdf', 'sclera', 'sides', 'stage', 'text'].map((n) => `js/${n}.js`),
 ];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('sidoprofil-') && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim())));

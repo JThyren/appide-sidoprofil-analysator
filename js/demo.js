@@ -27,14 +27,20 @@ function spline(g, pts, move = true) {
   }
 }
 
+const ramp = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// Flyttar underläpp och haka jaw mm framåt, mjukt avtagande uppåt och nedåt.
+const bend = ([x, y], jaw) => [x + jaw * ramp(47, 60, y) * (1 - ramp(95, 112, y)), y];
+
 // gaze: hur många mm iris ligger högre än när blicken är rak i förhållande till skallen.
-export function drawHead(g, gaze = 0) {
+// jaw, cheek: hur många mm haka respektive kind ligger längre fram än i DEMO_TRUTH.
+export function drawHead(g, { gaze = 0, jaw = 0, cheek = 0 } = {}) {
+  const front = FRONT.map((p) => bend(p, jaw));
   const skin = '#d9a283', shade = '#b97c62', deep = '#8f5546', light = '#ecc0a4', hair = '#4a2228', hairLit = '#6b3238', shirt = '#f7f1ee';
   g.lineJoin = 'round'; g.lineCap = 'round';
 
   // Hals, huvud
   const head = new Path2D();
-  spline(head, FRONT);
+  spline(head, front);
   head.lineTo(-78, 215); head.lineTo(-60, 175);
   head.bezierCurveTo(-46, 140, -44, 100, -50, 70);
   head.bezierCurveTo(-90, 30, -105, -40, -60, -96);
@@ -48,8 +54,8 @@ export function drawHead(g, gaze = 0) {
   g.lineTo(-60, 30); g.lineTo(-90, 215); g.lineTo(20, 215); g.bezierCurveTo(14, 160, 26, 120, 60, 112); g.lineTo(98, 100); g.closePath(); g.fill();
   // Kindens skuggplan och ljuset längs framkanten
   g.fillStyle = 'rgba(185,124,98,.45)'; g.beginPath();
-  g.moveTo(10, -30); g.bezierCurveTo(40, 0, 66, 20, 72, 52); g.bezierCurveTo(66, 78, 50, 90, 30, 74); g.bezierCurveTo(10, 50, 4, 20, 0, 0); g.closePath(); g.fill();
-  g.strokeStyle = light; g.lineWidth = 7; g.globalAlpha = 0.75; g.beginPath(); spline(g, FRONT.slice(0, 30)); g.stroke(); g.globalAlpha = 1;
+  g.moveTo(10, -30); g.bezierCurveTo(40, 0, 66 + cheek, 20, 72 + cheek, 52); g.bezierCurveTo(66 + cheek, 78, 50, 90, 30, 74); g.bezierCurveTo(10, 50, 4, 20, 0, 0); g.closePath(); g.fill();
+  g.strokeStyle = light; g.lineWidth = 7; g.globalAlpha = 0.75; g.beginPath(); spline(g, front.slice(0, 30)); g.stroke(); g.globalAlpha = 1;
   // Tröja
   g.fillStyle = shirt; g.beginPath(); g.moveTo(-90, 172); g.bezierCurveTo(-40, 160, 20, 172, 50, 182); g.lineTo(90, 230); g.lineTo(-100, 230); g.closePath(); g.fill();
   // Läppar
@@ -90,15 +96,18 @@ export function drawHead(g, gaze = 0) {
 }
 
 // Färdig testbild med bakgrund. Returnerar canvas och kalibreringspunkterna i bildpixlar.
-export function demoPhoto({ width = 1500, height = 1500, tilt = DEMO_TILT, gaze = 0 } = {}) {
+// dir: 1 visar höger sida (näsan åt höger), -1 vänster sida.
+export function demoPhoto({ width = 1500, height = 1500, tilt = DEMO_TILT, dir = 1, ...shape } = {}) {
+  const { gaze = 0, jaw = 0, cheek = 0 } = shape;
   const c = document.createElement('canvas'); c.width = width; c.height = height;
   const g = c.getContext('2d');
   const bg = g.createLinearGradient(0, 0, width, height);
   bg.addColorStop(0, '#cfd6d2'); bg.addColorStop(1, '#aeb9b4');
   g.fillStyle = bg; g.fillRect(0, 0, width, height);
-  const m = similarity(-tilt * RAD, height / 350, { x: 0, y: 0 }, { x: width * 0.44, y: height * 0.46 });
-  g.setTransform(...m); drawHead(g, gaze); g.setTransform(1, 0, 0, 1, 0, 0);
-  const at = (id) => apply(m, { x: DEMO_TRUTH[id][0], y: DEMO_TRUTH[id][1] });
+  let m = similarity(-tilt * RAD, height / 350, { x: 0, y: 0 }, { x: width * 0.44, y: height * 0.46 });
+  if (dir < 0) m = [-m[0], m[1], -m[2], m[3], width - m[4], m[5]];
+  g.setTransform(...m); drawHead(g, shape); g.setTransform(1, 0, 0, 1, 0, 0);
+  const at = (id) => { const [x, y] = bend(DEMO_TRUTH[id], jaw); return apply(m, { x: id === 'ch' ? x + cheek : x, y }); };
   const iris = apply(m, { x: 80.6, y: -11.6 - gaze }), lid = apply(m, { x: 80.6, y: -11.5 });
   return { canvas: c, por: at('por'), or: at('or'), iris, lid, at };
 }
