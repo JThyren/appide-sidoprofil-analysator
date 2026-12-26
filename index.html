@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Sidoprofil</title>
-<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You pick a profile photo, level it to the skull, adjust thirteen landmarks, read reference lines and angles, test jaw, chin and implant changes with separate sliders and save a consultation card as PDF. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
+<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You add one photo of the right side and one of the left, level each to the skull, adjust thirteen landmarks, read reference lines and angles, test jaw, chin, lip and implant changes with separate sliders per side, compare both sides and save a consultation card as PDF. Also opens 3D head scans (OBJ, GLB, PLY, STL) with movable light, contour lines, shape sliders and an asymmetry map. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
 <!--pwa-->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
@@ -25,10 +25,21 @@
 
 <main>
   <section id="view" aria-label="Bild">
+    <div id="sides" role="group" aria-label="Sida"><button type="button" data-side="right"></button><button type="button" data-side="left"></button></div>
+    <div id="pane">
     <canvas id="stage" tabindex="0" aria-label="Profilbild. Dra för att flytta den valda punkten, eller använd piltangenterna."></canvas>
     <button id="refit" type="button" hidden>Återställ zoom</button>
     <button id="undo" type="button" hidden>Ångra</button>
     <button id="compare" type="button" hidden>Håll för original</button>
+    </div>
+    <div id="pane3">
+      <canvas id="solid"></canvas>
+      <canvas id="over" tabindex="0" role="img" aria-label="3D-modell av huvudet. Dra för att vrida, nyp för att zooma, eller använd piltangenterna och plus och minus."></canvas>
+      <button id="undo3" type="button" hidden>Ångra</button>
+      <button id="compare3" type="button" hidden>Håll för original</button>
+      <div id="light" role="slider" tabindex="0" aria-label="Ljusets riktning" aria-valuemin="-180" aria-valuemax="180" hidden><i></i><span aria-hidden="true">Ljus</span></div>
+    </div>
+    <div id="views" role="group" aria-label="Vy" hidden></div>
   </section>
 
   <div id="panel">
@@ -37,17 +48,19 @@
       <div class="pic"><canvas id="hero" role="img" aria-label="Tecknad sidoprofil med referenslinjer från näsroten, näsbasen och mellan nästipp och haka"></canvas></div>
       <div class="say">
         <h1>Förstå din sidoprofil inför konsultationen</h1>
-        <p>Se hur näsa, läppar och haka förhåller sig till de linjer som tandreglerare och käkkirurger använder. Ta med mått och frågor på ett kort.</p>
+        <p>Se hur näsa, läppar och haka förhåller sig till de linjer som tandreglerare och käkkirurger använder, på både höger och vänster sida. Ta med mått och frågor på ett kort.</p>
         <div class="act">
-          <button class="main" id="go-photo" type="button">Börja med ett foto</button>
-          <button id="go-demo" type="button">Prova med exempelbild</button>
+          <button class="main" id="go-photo" type="button">Börja med två foton</button>
+          <button id="go-scan" type="button">Öppna en 3D-skanning</button>
+          <button id="go-demo" type="button">Prova med exempelbilder</button>
         </div>
-        <p class="fine">Bilden stannar på din enhet och försvinner när du stänger sidan. Appen ställer ingen diagnos, sätter inga betyg och förutsäger inget operationsresultat.</p>
+        <p class="fine">Bilderna stannar på din enhet och försvinner när du stänger sidan. Appen ställer ingen diagnos, sätter inga betyg och förutsäger inget operationsresultat.</p>
       </div>
     </section>
 
     <section data-for="photo">
-      <h2>Ta en rättvis sidobild</h2>
+      <h2>Ta en bild från varje sida</h2>
+      <p>Ansiktets sidor är sällan helt lika. Därför behövs en bild av höger sida och en av vänster.</p>
       <svg id="setup" viewBox="0 0 360 132" role="img" aria-label="Kameran i ögonhöjd, 1,5 till 2 meter från personen som står i ren sidoprofil mot en slät vägg">
         <rect class="floor" x="0" y="118" width="360" height="14"/>
         <g class="dev"><path d="M42 118 58 62M74 118 58 62M58 118V62"/><rect x="49" y="28" width="18" height="36" rx="3"/><circle cx="62" cy="35" r="2.4"/></g>
@@ -62,17 +75,97 @@
         <li><b>Låt någon annan fota, eller använd stativ.</b> En selfie på armlängds avstånd ger fel proportioner.</li>
         <li><b>Stå i ren sidoprofil mot en slät vägg.</b> Bara ett ögonbryn ska synas. Dra undan håret från öra, panna och käke och ta av glasögon.</li>
         <li><b>Titta rakt fram, bit ihop lätt och slappna av i läpparna.</b></li>
+        <li><b>Vänd dig om för den andra sidan.</b> Låt kameran stå kvar, så att avstånd och ljus blir lika i båda bilderna.</li>
       </ol>
+      <div id="slots" class="pair"></div>
       <p id="photo-msg" class="note" role="status" hidden></p>
       <div class="act">
-        <button class="main" id="use-camera" type="button">Öppna kameran</button>
-        <label class="btn" id="pick-label">Välj en bild<input id="file" type="file" accept="image/*"></label>
-        <button id="demo2" type="button">Använd exempelbilden</button>
+        <button class="main" id="use-camera" type="button">Fota båda sidorna</button>
+        <button id="demo2" type="button">Använd exempelbilder</button>
+        <button id="restart" type="button" hidden>Börja om med nya foton</button>
+      </div>
+      <div class="box">
+        <h3>Har du en 3D-skanning av huvudet?</h3>
+        <p>Med den ser du kindben, käkvinklar och sneda käkar, som inte syns på en sidobild.</p>
+        <button id="photo-scan" type="button">Öppna en 3D-skanning</button>
+      </div>
+    </section>
+
+    <section data-for="scan">
+      <h2>Öppna en 3D-skanning</h2>
+      <p>Skanna huvudet med en annan app och spara filen. Här vrider du på det, flyttar ljuset och ser hur konturerna ändras, även mitt i ansiktet.</p>
+      <p id="scan-msg" class="note" role="status" hidden></p>
+      <div class="act">
+        <label class="btn main">Välj filer<input id="scan-file" type="file" multiple></label>
+        <button id="scan-demo" type="button">Prova med ett exempelhuvud</button>
+      </div>
+      <p id="scan-busy" class="big" role="status" hidden>Öppnar skanningen …</p>
+      <p id="scan-kept" hidden></p>
+      <div class="box">
+        <h3>Filer som fungerar</h3>
+        <p>OBJ, GLB, PLY och STL, eller en zip med någon av dem. Består skanningen av flera filer, till exempel .obj, .mtl och en bild, väljer du alla på en gång. STL saknar alltid färg.</p>
+        <p>USDZ går inte att öppna här. Välj ett annat format när du exporterar.</p>
+      </div>
+      <h3>Så blir skanningen bra</h3>
+      <ol class="tips">
+        <li><b>Få med hela ansiktet från öra till öra, och undersidan av hakan.</b> Öronen behövs för att räta upp huvudet.</li>
+        <li><b>Dra undan håret och ta av glasögon.</b> Hår blir ofta en klump som döljer öron, panna och käke.</li>
+        <li><b>Sitt stilla och låt någon annan gå runt dig,</b> i jämnt ljus utan skarpa skuggor.</li>
+        <li><b>Titta rakt fram, bit ihop lätt och slappna av i läpparna.</b></li>
+        <li><b>Exportera med färg och i verklig storlek,</b> om appen låter dig välja.</li>
+      </ol>
+      <p class="fine">Filen stannar på din enhet och försvinner när du stänger sidan. Ögonen blir ofta ojämna i en skanning, så avståndet mellan kind och hornhinna blir säkrare från en sidobild.</p>
+      <div class="act"><button id="scan-photo" type="button">Använd foton i stället</button></div>
+    </section>
+
+    <section data-for="turn">
+      <h2>Rikta in ansiktet</h2>
+      <div><p id="turn-lead" class="big" role="status"></p><p id="turn-body"></p></div>
+      <div id="turns" class="turns" role="group" aria-label="Vrid 90 grader">
+        <button type="button" data-turn="0,1,0,-90">Vrid åt vänster</button><button type="button" data-turn="0,1,0,90">Vrid åt höger</button>
+        <button type="button" data-turn="1,0,0,-90">Tippa bakåt</button><button type="button" data-turn="1,0,0,90">Tippa framåt</button>
+      </div>
+      <p id="turn-file" class="fine"></p>
+    </section>
+
+    <section data-for="marks">
+      <h2>Kontrollera punkterna</h2>
+      <p id="marks-lead" role="status"></p>
+      <p class="help"><b id="mark-name"></b><br><span id="mark-help"></span></p>
+      <div class="act"><button id="mark-next" type="button">Nästa punkt</button><div class="nudge" data-nudge></div></div>
+      <div id="mark-pairs" class="picks two"></div>
+      <div id="mark-mid" class="picks"></div>
+      <p class="fine">Tryck på huvudet där punkten ska sitta, eller dra i den. Dra bredvid punkten för att vrida huvudet. Höger och vänster är dina egna sidor.</p>
+    </section>
+
+    <section data-for="form">
+      <h2 class="vh">Huvudet i 3D</h2>
+      <div class="seg" role="group" aria-label="Visa"><button type="button" id="tab-edit">Ändra formen</button><button type="button" id="tab-asym">Asymmetri</button></div>
+      <p id="form-note" class="note" hidden></p>
+      <div id="edit3" class="stack">
+        <div id="modes" class="seg" role="group" aria-label="Yta"></div>
+        <p id="contour-help" class="fine">Varje linje är 2 mm djup, som höjdkurvor på en karta. Täta linjer betyder brant yta, glesa linjer platt.</p>
+        <h3>Kind och käkvinkel</h3>
+        <div class="seg" role="group" aria-label="Sida"><button type="button" id="side-R">Höger</button><button type="button" id="side-both">Båda</button><button type="button" id="side-L">Vänster</button></div>
+        <div id="pair3" class="slides"></div>
+        <h3>Käke, läpp och haka</h3>
+        <div id="mid3" class="slides"></div>
+        <div class="act"><button id="reset3" type="button">Nollställ</button></div>
+        <h3>Måtten före och efter</h3>
+        <dl id="delta3" class="delta"></dl>
+        <p class="fine">Reglagen flyttar hudytan och visar geometri, inte hur en behandling skulle bli. Panna, ögon och öron är låsta. Dra i den runda ljusplattan för att flytta ljuset, så framträder konturerna av skuggorna.</p>
+      </div>
+      <div id="asym3" class="stack">
+        <div><p id="asym-lead" class="big"></p><p id="asym-body"></p></div>
+        <div class="legend" role="img" aria-label="Färgskala. Blått ligger innanför den andra sidan, grått är lika, orange sticker ut mer. Full färg vid 5 mm."><i></i><span>5 mm innanför</span><span>Lika</span><span>5 mm utanför</span></div>
+        <div id="asym-table"></div>
+        <p class="fine">Färgen visar hur varje ställe ligger jämfört med samma ställe på andra sidan. Höger och vänster är dina egna sidor, så framifrån syns din högra sida till vänster. Hår och kläder blir ofta färgade utan att det betyder något.</p>
       </div>
     </section>
 
     <section data-for="level">
       <h2>Vågräta mot skallen</h2>
+      <div id="side-note" class="note stack" hidden><p id="side-text" role="status"></p><button id="side-fix" type="button"></button></div>
       <p id="tilt" class="big" role="status"></p>
       <div id="calib" class="picks"></div>
       <p id="calib-help" class="help"></p>
@@ -142,13 +235,27 @@
 
     <section data-for="morph">
       <h2>Testa förändringar</h2>
+      <p>Varje sida har egna reglage.</p>
       <div id="morph-tabs" class="tabs" role="tablist" aria-label="Del av ansiktet"></div>
       <div id="morph-loose" class="note stack" hidden></div>
-      <div id="sliders" role="tabpanel"></div>
-      <button id="reset" type="button">Nollställ allt</button>
-      <dl id="delta"></dl>
+      <div id="sliders" class="slides" role="tabpanel"></div>
+      <div class="act"><button id="reset" type="button">Nollställ alla reglage</button><button id="copy" type="button"></button></div>
+      <dl id="delta" class="delta"></dl>
       <div id="morph-notes" class="stack"></div>
       <p class="fine">Reglagen anger hur långt ben, tänder eller implantat flyttas. Hur mycket huden följer med är genomsnitt från studier, och skillnaden mellan personer är stor. Bilden visar en möjlig riktning, inte hur en behandling skulle bli. Be läkaren visa en riktig planering.</p>
+    </section>
+
+    <section data-for="both">
+      <h2>Sammanställning</h2>
+      <div><p id="both-lead" class="big"></p><p id="both-body"></p></div>
+      <div id="both-seg" class="seg" role="group" aria-label="Visa">
+        <button type="button" id="show-after">Med ändringar</button>
+        <button type="button" id="show-before">Original</button>
+      </div>
+      <div id="both-pics" class="pair"></div>
+      <div id="both-add" class="box" hidden><p id="both-add-text"></p><button id="both-add-go" type="button"></button></div>
+      <div id="both-changes" class="stack"></div>
+      <div id="both-diff" class="stack"></div>
     </section>
 
     <section data-for="card">
@@ -159,7 +266,7 @@
           <fieldset id="qs"><legend>Frågor på kortet</legend></fieldset>
           <label for="notes">Egna anteckningar</label>
           <textarea id="notes" rows="3" maxlength="600" placeholder="Till exempel vad du själv störs av, eller tidigare behandlingar"></textarea>
-          <label class="tick" id="morph-tick"><input type="checkbox" id="with-morph"><span>Ta med bilden från reglagen</span></label>
+          <label class="tick" id="morph-tick"><input type="checkbox" id="with-morph"><span>Ta med dina ändringar</span></label>
         </div>
         <div class="out">
           <div class="act">
@@ -181,10 +288,10 @@
 
 <dialog id="camera" aria-label="Kamera">
   <video id="cam-video" playsinline muted></video>
-  <svg class="frame" viewBox="0 0 300 400" aria-hidden="true"><path d="M84 368C88 330 85 305 75 282C9 230 9 130 71 74C121 32 209 40 248 98L259 119 265 139 266 152 262 164 259 172 262 184 270 199 279 215 286 225 290 231 288 237 277 241 267 244 267 250 271 261 263 268 266 276 254 288 255 308 242 324 210 331 196 342 192 368"/></svg>
+  <svg class="frame" viewBox="0 0 300 400" aria-hidden="true"><path id="face" d="M84 368C88 330 85 305 75 282C9 230 9 130 71 74C121 32 209 40 248 98L259 119 265 139 266 152 262 164 259 172 262 184 270 199 279 215 286 225 290 231 288 237 277 241 267 244 267 250 271 261 263 268 266 276 254 288 255 308 242 324 210 331 196 342 192 368"/></svg>
   <div id="cam-level" aria-hidden="true"><i></i><i id="cam-bubble"></i></div>
   <p id="cam-count" aria-live="assertive"></p>
-  <p id="cam-msg" role="status"></p>
+  <div class="cam-top"><p id="cam-side" role="status"></p><p id="cam-msg" role="status"></p></div>
   <div id="cam-zoom" role="group" aria-label="Zoom"></div>
   <div class="cam-bar">
     <button type="button" id="cam-close">Stäng</button>

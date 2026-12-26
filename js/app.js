@@ -1,4 +1,6 @@
-// Flödet: start → foto → vågrät → punkter → analys → testa → kort.
+// Flödet: start → foto → vågrät → punkter → analys → testa → jämför → kort.
+// En 3D-skanning har ett eget flöde: skanning → rikta in → punkter → 3D → kort (scan.js).
+// S är det som gäller personen, P den sida (höger eller vänster) som visas just nu.
 import {
   apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, measureJaw, faceLengthPx,
 } from './geometry.js';
@@ -7,29 +9,44 @@ import { makeField, makeMorpher, morphPoints, toPx, moves, CONTROLS, START } fro
 import { Stage } from './stage.js';
 import { drawLines, makePen, COLORS, fmt, plain } from './overlay.js';
 import { compareSclera, complete, LEVEL_MAX } from './sclera.js';
-import { CALIB, POINTS, EYE_POINTS, EYE_SHOTS, scleraText, GROUPS, CONTEXT, MORPH_TABS, MORPH_ROWS, MORPH_LABELS, MORPH_SHORT, explain, posture, questions } from './text.js';
+import {
+  CALIB, POINTS, EYE_POINTS, EYE_SHOTS, scleraText, GROUPS, CONTEXT, FULL, DIFF_KEYS, SIDES_NOTE, MORPH_TABS, MORPH_ROWS, MORPH_LABELS,
+  explain, posture, questions, sidesText, changesText, changeKeys,
+} from './text.js';
+import { SIDE, SIDES, other, moved, sameAmt, diffSides } from './sides.js';
 import { focal35 } from './exif.js';
 import { demoPhoto, drawHead, DEMO_TRUTH } from './demo.js';
 import { cameraPossible, openCamera } from './camera.js';
-import { layoutCard, valueText, refText, PHOTO, MORPH } from './card.js';
+import { layoutCard, valueText, refText, diffText, oneText, stepText, amtText, changeRows, SAME, PHOTO, PAIR } from './card.js';
 import { pdfDoc, canvasDoc } from './pdf.js';
+import { createScan, isScan, SCAN_STEPS } from './scan.js';
+import { can3D } from './view3d.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const STEPS = [['photo', 'Foto'], ['level', 'Vågrät'], ['points', 'Punkter'], ['analysis', 'Analys'], ['morph', 'Testa'], ['card', 'Kort']];
+const STEPS = [['photo', 'Foto'], ['level', 'Vågrät'], ['points', 'Punkter'], ['analysis', 'Analys'], ['morph', 'Testa'], ['both', 'Jämför'], ['card', 'Kort']];
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 // Artefaktkopian (scripts/artifact.mjs) saknar kamera, service worker och vanliga nedladdningar.
 const hosted = 'hosted' in document.documentElement.dataset;
+let camera = cameraPossible() && !hosted;
 
-const fresh = () => ({
+const freshSide = () => ({
   src: null, demo: null, levelKnown: false, note: '',
   calib: null, set: { por: false, or: false }, sel: 'por',
   pts: null, soft: {}, touched: new Set(), ok: new Set(), contour: null, key: '', quality: '',
-  psel: 'n', group: 'bl', raw: false, faceMm: null,
+  psel: 'n', seen: new Set(), morph: null,
   eye: { shot: 'relaxed', sel: 'por', src: {}, pts: { relaxed: {}, level: {} } },
-  amt: { ...START }, tab: 'upper', ctx: {}, off: new Set(), notes: '', withMorph: false, undo: [],
+  amt: { ...START }, undo: [],
 });
-let S = fresh(), step = 'start', morph = null;
+const fresh = () => ({
+  sides: { right: null, left: null }, side: 'right', demo: false, tab: 'upper',
+  group: 'bl', raw: false, before: false, faceMm: null, ctx: {}, off: new Set(), notes: '', withMorph: true,
+  scan: null, mode: 'photo',
+});
+let S = fresh(), P = null, step = 'start';
+
+const have = () => SIDES.filter((s) => S.sides[s]);
+function use(side) { S.side = side; P = S.sides[side]; holding = false; }
 
 // ---------- Bild in ----------
 
@@ -41,16 +58,23 @@ function toCanvas(img, w, h) {
   return c;
 }
 
-function begin(canvas, extra = {}) {
-  S = Object.assign(fresh(), { src: canvas }, extra);
-  morph = null;
-  const { width: w, height: h } = canvas;
-  S.calib ??= { por: { x: w * 0.42, y: h * 0.46 }, or: { x: w * 0.62, y: h * 0.46 } };
-  $('face-mm').value = ''; $('notes').value = ''; $('with-morph').checked = false;
-  go('level');
+function restart() {
+  S = fresh(); P = null;
+  $('face-mm').value = ''; $('notes').value = ''; $('with-morph').checked = true;
 }
 
-async function loadFile(file) {
+// Skanningen ligger kvar när fotona börjar om.
+function clearPhotos() { const scan = S.scan; restart(); S.scan = scan; }
+
+// Lägger in eller byter bilden för en sida. Den andra sidan påverkas inte.
+function addPhoto(side, canvas, extra = {}) {
+  if (S.demo && !extra.demo) clearPhotos();
+  const { width: w, height: h } = canvas, at = (k) => ({ x: w * (0.5 + SIDE[side].dir * k), y: h * 0.46 });
+  S.sides[side] = Object.assign(freshSide(), { src: canvas, calib: { por: at(-0.08), or: at(0.12) } }, extra);
+  use(side);
+}
+
+async function loadFile(file, side) {
   say('photo-msg');
   if (!file) return;
   const url = URL.createObjectURL(file);
@@ -60,15 +84,29 @@ async function loadFile(file) {
     const small = Math.min(img.naturalWidth, img.naturalHeight) < 500;
     const note = small ? 'Bilden har låg upplösning, så punkterna blir osäkrare. Använd originalet om du har det.'
       : f && f < 45 ? `Bilden är tagen utan zoom (${f} mm). Det går bra om kameran stod minst 1,5 meter bort. Var den närmare ser näsan större ut och hakan mindre.` : '';
-    begin(toCanvas(img, img.naturalWidth, img.naturalHeight), { note });
+    addPhoto(side, toCanvas(img, img.naturalWidth, img.naturalHeight), { note });
+    showSlots();
   } catch {
     say('photo-msg', 'Bilden gick inte att öppna. Prova en JPEG eller PNG.');
   } finally { URL.revokeObjectURL(url); }
 }
 
+async function shoot(sides) {
+  say('photo-msg');
+  let shots;
+  try { shots = await openCamera(sides.map((s, i) => ({ dir: SIDE[s].dir, title: `${SIDE[s].name} sida${sides.length > 1 ? `, bild ${i + 1} av ${sides.length}` : ''}` }))); }
+  catch { camera = false; say('photo-msg', 'Kameran går inte att använda här. Ta bilderna med telefonens vanliga kamera och välj dem sedan med Välj en bild.'); render(); return; }
+  shots.forEach((r, i) => addPhoto(sides[i], toCanvas(r.canvas, r.canvas.width, r.canvas.height), { levelKnown: r.levelKnown }));
+  if (shots.length) showSlots();
+}
+
 function loadDemo() {
-  const d = demoPhoto();
-  begin(d.canvas, { demo: d, calib: { por: d.por, or: d.or }, set: { por: true, or: true }, levelKnown: true });
+  clearPhotos(); S.demo = true;
+  for (const [side, o] of [['left', { tilt: 4, jaw: -2, cheek: -5 }], ['right', {}]]) {
+    const d = demoPhoto({ dir: SIDE[side].dir, ...o });
+    addPhoto(side, d.canvas, { demo: d, calib: { por: d.por, or: d.or }, set: { por: true, or: true }, levelKnown: true });
+  }
+  go('level');
 }
 
 function say(id, text) { $(id).textContent = text || ''; $(id).hidden = !text; }
@@ -76,26 +114,26 @@ function say(id, text) { $(id).textContent = text || ''; $(id).hidden = !text; }
 // ---------- Koordinater ----------
 
 // Bild → värld. Världen är huvudet i lagom storlek, med skallen vågrät (eller som på fotot).
-function frame(raw = false) {
-  const { por, or } = S.calib, dir = dirOf(por, or), L0 = Math.max(20, Math.hypot(or.x - por.x, or.y - por.y));
+function frame(raw = false, q = P) {
+  const { por, or } = q.calib, dir = dirOf(por, or), L0 = Math.max(20, Math.hypot(or.x - por.x, or.y - por.y));
   const k = Math.min(1.5, 1300 / (4 * L0)), L = L0 * k, W = Math.round(3.9 * L), H = Math.round(4 * L);
   const target = { x: dir > 0 ? 1.35 * L : W - 1.35 * L, y: 1.55 * L };
   const rot = levelRotation(por, or);
   return { dir, L, W, H, por: target, rot, at: (r) => similarity(r, k, por, target), m: similarity(raw ? 0 : rot, k, por, target) };
 }
-const mapPts = (m, pts = S.pts) => Object.fromEntries(Object.entries(pts).map(([k, p]) => [k, apply(m, p)]));
+const mapPts = (m, pts = P.pts) => Object.fromEntries(Object.entries(pts).map(([k, p]) => [k, apply(m, p)]));
 
-function levelled() {
-  const f = frame(), c = document.createElement('canvas'); c.width = f.W; c.height = f.H;
+function levelled(q = P) {
+  const f = frame(false, q), c = document.createElement('canvas'); c.width = f.W; c.height = f.H;
   const g = c.getContext('2d', { willReadFrequently: true });
-  g.imageSmoothingQuality = 'high'; g.setTransform(...f.m); g.drawImage(S.src, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
+  g.imageSmoothingQuality = 'high'; g.setTransform(...f.m); g.drawImage(q.src, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
   return { f, c, g };
 }
 
-function result() {
-  const f = frame();
-  const a = analyse({ lvl: mapPts(f.m), raw: mapPts(frame(true).m), dir: f.dir, faceMm: S.faceMm, pitch: headPitch(S.calib.por, S.calib.or), levelKnown: S.levelKnown, eyeChecked: !S.soft.co && !S.soft.ch });
-  a.eye = compareSclera(S.eye.pts.relaxed, S.eye.pts.level, f.L * a.mmPerPx);
+function result(q = P) {
+  const f = frame(false, q);
+  const a = analyse({ lvl: mapPts(f.m, q.pts), raw: mapPts(frame(true, q).m, q.pts), dir: f.dir, faceMm: S.faceMm, pitch: headPitch(q.calib.por, q.calib.or), levelKnown: q.levelKnown, eyeChecked: !q.soft.co && !q.soft.ch });
+  a.eye = compareSclera(q.eye.pts.relaxed, q.eye.pts.level, f.L * a.mmPerPx);
   return a;
 }
 
@@ -108,57 +146,58 @@ function faceRect(p, f, pad = 0) {
 
 // ---------- Punkter ----------
 
-function findPoints() {
-  const { por, or } = S.calib, key = [por.x, por.y, or.x, or.y].map((v) => v.toFixed(2)).join();
-  if (S.key === key) return;
-  const { f, c, g } = levelled(), back = invert(f.m);
+function findPoints(q = P) {
+  const { por, or } = q.calib, key = [por.x, por.y, or.x, or.y].map((v) => v.toFixed(2)).join();
+  if (q.key === key) return;
+  const { f, c, g } = levelled(q), back = invert(f.m);
   const r = detect(g.getImageData(0, 0, c.width, c.height), f.por, apply(f.m, or));
-  const next = S.pts ? { ...S.pts } : {};
-  for (const id in r.pts) if (!S.touched.has(id)) { next[id] = apply(back, r.pts[id]); S.soft[id] = !r.found.includes(id); }
-  S.pts = next; S.key = key; S.quality = r.quality; S.found = r.found.length;
-  S.contour = r.contour?.map((p) => apply(back, p)) ?? null;
-  if (S.demo && !S.touched.size) for (const id of ['co', 'ch', 'go']) { S.pts[id] = S.demo.at(id); S.soft[id] = false; }
-  if (!S.touched.size) S.psel = Object.keys(POINTS).find((id) => S.soft[id]) || 'n';
+  const next = q.pts ? { ...q.pts } : {};
+  for (const id in r.pts) if (!q.touched.has(id)) { next[id] = apply(back, r.pts[id]); q.soft[id] = !r.found.includes(id); }
+  q.pts = next; q.key = key; q.quality = r.quality; q.found = r.found.length;
+  q.contour = r.contour?.map((p) => apply(back, p)) ?? null;
+  if (q.demo && !q.touched.size) for (const id of ['co', 'ch', 'go']) { q.pts[id] = q.demo.at(id); q.soft[id] = false; }
+  if (!q.touched.size) q.psel = Object.keys(POINTS).find((id) => q.soft[id]) || 'n';
 }
 
-const snapshot = () => { S.undo.push(JSON.stringify({ calib: S.calib, set: S.set, pts: S.pts, soft: S.soft, touched: [...S.touched], ok: [...S.ok], key: S.key, eyePts: S.eye.pts })); if (S.undo.length > 60) S.undo.shift(); };
+const snapshot = () => { P.undo.push(JSON.stringify({ calib: P.calib, set: P.set, pts: P.pts, soft: P.soft, touched: [...P.touched], ok: [...P.ok], key: P.key, eyePts: P.eye.pts })); if (P.undo.length > 60) P.undo.shift(); };
 function undo() {
-  const u = S.undo.pop(); if (!u) return;
+  const u = P.undo.pop(); if (!u) return;
   const { eyePts, ...o } = JSON.parse(u);
-  S.eye.pts = eyePts;
-  Object.assign(S, o, { touched: new Set(o.touched), ok: new Set(o.ok) });
+  P.eye.pts = eyePts;
+  Object.assign(P, o, { touched: new Set(o.touched), ok: new Set(o.ok) });
   render();
 }
 
 function placePoint(id, w) {
-  if (step === 'sclera') { S.eye.pts[S.eye.shot][id] = { x: w.x, y: w.y }; return; }
+  if (step === 'sclera') { P.eye.pts[P.eye.shot][id] = { x: w.x, y: w.y }; return; }
   if (step === 'level') {
     const q = apply(invert(scene.m), w);
-    S.calib[id] = { x: Math.max(0, Math.min(S.src.width, q.x)), y: Math.max(0, Math.min(S.src.height, q.y)) };
-    S.set[id] = true;
+    P.calib[id] = { x: Math.max(0, Math.min(P.src.width, q.x)), y: Math.max(0, Math.min(P.src.height, q.y)) };
+    P.set[id] = true;
   } else {
-    S.pts[id] = apply(invert(scene.m), w);
-    S.touched.add(id); S.ok.add(id); S.soft[id] = false;
+    P.pts[id] = apply(invert(scene.m), w);
+    P.touched.add(id); P.ok.add(id); P.soft[id] = false;
   }
 }
 
 let scene = null;
 const stage = new Stage($('stage'), {
-  select(id) { if (step === 'sclera') S.eye.sel = id; else if (step === 'level') S.sel = id; else S.psel = id; render(); },
+  select(id) { if (step === 'sclera') P.eye.sel = id; else if (step === 'level') P.sel = id; else P.psel = id; render(); },
   begin() { snapshot(); },
   move(id, w) { placePoint(id, w); render(true); },
   end(id) {
     if (step === 'sclera') {
       // Hoppa till nästa osatta punkt, och zooma in på ögat när skallen är klar.
-      const p = S.eye.pts[S.eye.shot], next = Object.keys(EYE_POINTS).find((k) => !p[k]);
+      const p = P.eye.pts[P.eye.shot], next = Object.keys(EYE_POINTS).find((k) => !p[k]);
       if (next) { pickEye(next); return; }
     }
-    if (step === 'level' && id === 'por' && !S.set.or) S.sel = 'or'; render(); },
+    if (step === 'level' && id === 'por' && !P.set.or) P.sel = 'or'; render(); },
   nudge,
   moved(v) { $('refit').hidden = !v; },
 });
 function nudge(dx, dy) {
-  const id = step === 'sclera' ? S.eye.sel : step === 'level' ? S.sel : S.psel, q = scene.points.find((p) => p.id === id), s = 0.75 / stage.view[0];
+  if (step === 'marks') { scan.nudge(dx, dy); return; }
+  const id = step === 'sclera' ? P.eye.sel : step === 'level' ? P.sel : P.psel, q = scene.points.find((p) => p.id === id), s = 0.75 / stage.view[0];
   if (!q) return;
   snapshot(); placePoint(id, { x: q.p.x + dx * s, y: q.p.y + dy * s }); render();
 }
@@ -169,13 +208,13 @@ const visible = (a, list) => new Set(list.filter((g) => g !== 'vector' || a.vect
 
 function buildScene() {
   if (step === 'level') {
-    const { por, or } = S.calib;
+    const { por, or } = P.calib;
     return {
-      image: S.src, m: [1, 0, 0, 1, 0, 0], movable: true, selected: S.sel,
-      points: ['por', 'or'].filter((id) => S.set[id]).map((id) => ({ id, p: S.calib[id], label: CALIB[id].name })),
+      image: P.src, m: [1, 0, 0, 1, 0, 0], movable: true, selected: P.sel,
+      points: ['por', 'or'].filter((id) => P.set[id]).map((id) => ({ id, p: P.calib[id], label: CALIB[id].name })),
       overlay(g, view) {
-        if (!S.set.por || !S.set.or) return;
-        const pen = makePen(g), dx = or.x - por.x, dy = or.y - por.y, t = (S.src.width * 2) / Math.hypot(dx, dy);
+        if (!P.set.por || !P.set.or) return;
+        const pen = makePen(g), dx = or.x - por.x, dy = or.y - por.y, t = (P.src.width * 2) / Math.hypot(dx, dy);
         const at = (k) => apply(view, { x: por.x + dx * k, y: por.y + dy * k }), c = apply(view, por);
         pen.line([{ x: 0, y: c.y }, { x: stage.w, y: c.y }], COLORS.level, { w: 1, dash: [4, 6], halo: 0.8 });
         pen.line([at(-t), at(t)], COLORS.bl);
@@ -183,7 +222,7 @@ function buildScene() {
     };
   }
   if (step === 'sclera') {
-    const E = S.eye, p = E.pts[E.shot];
+    const E = P.eye, p = E.pts[E.shot];
     return {
       image: E.src[E.shot], m: [1, 0, 0, 1, 0, 0], movable: true, sticky: true, selected: E.sel,
       points: Object.keys(EYE_POINTS).filter((id) => p[id]).map((id) => ({ id, p: p[id], label: EYE_POINTS[id].name })),
@@ -193,35 +232,27 @@ function buildScene() {
   const f = frame(step === 'analysis' && S.raw);
   if (step === 'points') {
     const p = mapPts(f.m);
-    return { image: S.src, m: f.m, movable: true, selected: S.psel, points: Object.keys(POINTS).map((id) => ({ id, p: p[id], label: POINTS[id].name, soft: S.soft[id] })) };
+    return { image: P.src, m: f.m, movable: true, selected: P.psel, points: Object.keys(POINTS).map((id) => ({ id, p: p[id], label: POINTS[id].name, soft: P.soft[id] })) };
   }
   if (step === 'analysis') {
     const p = mapPts(f.m), a = result(), all = S.group === 'all';
-    return { image: S.src, m: f.m, points: [], overlay: (g, view) => drawLines(g, view, p, a, visible(a, all ? Object.keys(GROUPS) : [S.group]), { values: !all, use: S.raw ? a.rawV : a.v }) };
+    return { image: P.src, m: f.m, points: [], overlay: (g, view) => drawLines(g, view, p, a, visible(a, all ? Object.keys(GROUPS) : [S.group]), { values: !all, use: S.raw ? a.rawV : a.v }) };
   }
   // Testa
-  prepMorph();
-  const amt = toPx(S.amt, result().mmPerPx), T = morph.field.resolve(amt), on = T.any && !holding;
-  const p = on ? morphPoints(morph.field, amt, morph.p) : morph.p;
+  const M = prepMorph(), amt = morphPx(P, result()), T = M.field.resolve(amt), on = T.any && !holding, p = on ? morphPoints(M.field, amt, M.p) : M.p;
   return {
-    image: on ? morph.m.render(amt) : morph.base, m: [1, 0, 0, 1, 0, 0], points: [],
+    image: on ? M.m.render(amt) : M.base, m: [1, 0, 0, 1, 0, 0], points: [],
     overlay(g, view) {
-      const pen = makePen(g), at = (q) => apply(view, q), jaw = (q) => [morph.f.por, q.go, q.me].map(at);
+      const pen = makePen(g), at = (q) => apply(view, q), jaw = (q) => [M.f.por, q.go, q.me].map(at);
       if (S.tab === 'implants') {
-        if (on && (S.amt.angleV || S.amt.angleB)) pen.line(jaw(morph.p), COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 });
+        if (on && (P.amt.angleV || P.amt.angleB)) pen.line(jaw(M.p), COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 });
         pen.line(jaw(p), COLORS.nla, { w: 1.5 });
       }
       if (on) {
         const y = at({ x: 0, y: T.top }).y;
         pen.line([{ x: 0, y }, { x: stage.w, y }], COLORS.level, { w: 1, dash: [4, 6], halo: 0.8 });
         pen.text('Oförändrat ovanför linjen', f.dir > 0 ? 12 : stage.w - 12, y - 12, COLORS.level, { align: f.dir > 0 ? 'left' : 'right' });
-        // Ursprunglig kontur, bara där den faktiskt har flyttats.
-        let part = [];
-        for (const q of [...(morph.ghost || []), null]) {
-          const t = q && T.map(q.x, q.y);
-          if (t && Math.hypot(t.x - q.x, t.y - q.y) > 0.3 * morph.mm) part.push(at(q));
-          else { if (part.length > 3) pen.line(part, COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 }); part = []; }
-        }
+        drawGhost(M, T, pen, view);
       }
       for (const id of MORPH_DOTS[S.tab]) pen.dot(at(p[id]), COLORS.bl, 2.5);
     },
@@ -229,73 +260,162 @@ function buildScene() {
 }
 const MORPH_DOTS = { upper: ['pn', 'sn', 'ls'], lower: ['li', 'sm', 'pog', 'me'], chin: ['li', 'sm', 'pog', 'me', 'c'], implants: ['ch', 'go', 'me'] };
 
-function prepMorph() {
-  const key = JSON.stringify([S.pts, S.calib]);
-  if (morph?.key === key) return;
-  const { f, c } = levelled(), p = mapPts(f.m), ghost = S.contour?.map((q) => apply(f.m, q));
-  const field = makeField(p, f.por, f.dir, faceLengthPx(p), ghost);
-  morph = { key, base: c, p, f, field, m: makeMorpher(c, field), ghost, mm: faceLengthPx(p) / 117 };
+function prepMorph(q = P) {
+  const key = JSON.stringify([q.pts, q.calib]);
+  if (q.morph?.key === key) return q.morph;
+  const { f, c } = levelled(q), p = mapPts(f.m, q.pts), U = faceLengthPx(p), ghost = q.contour?.map((o) => apply(f.m, o));
+  const field = makeField(p, f.por, f.dir, U, ghost);
+  return (q.morph = { key, base: c, p, f, field, m: makeMorpher(c, field), ghost, mm: U / 117 });
+}
+const morphPx = (q, a) => toPx(q.amt, a.mmPerPx);
+// Måtten före och efter reglagen, även käkvinkel, hals och buktningen under hakan.
+function morphed(q, a) {
+  const m = prepMorph(q), px = morphPx(q, a);
+  const all = (p, sag) => ({ ...measure(p, a.dir, a.mmPerPx), ...measureJaw(p, m.f.por, a.mmPerPx), sag: sag * a.mmPerPx });
+  const from = all(m.p, m.field.sag), after = all(morphPoints(m.field, px, m.p), m.field.resolve(px).sag);
+  if (a.vector === 'unknown') { delete from.vector; delete after.vector; }
+  return { from, after };
+}
+// Den ursprungliga konturen, streckad, bara där den faktiskt har flyttats. T: från field.resolve().
+function drawGhost(m, T, pen, view) {
+  let part = [];
+  for (const q of [...(m.ghost || []), null]) {
+    const t = q && T.map(q.x, q.y);
+    if (t && Math.hypot(t.x - q.x, t.y - q.y) > 0.3 * m.mm) part.push(apply(view, q));
+    else { if (part.length > 3) pen.line(part, COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 }); part = []; }
+  }
 }
 
 let holding = false, frameReq = 0;
 function render(light = false) {
-  if (!S.src) return;
+  if (step === 'photo') { panelPhoto(); drawNext(); return; }
+  if (isScan(step)) { scan.render(step); panelScan(); drawNext(); return; }
+  if (step === 'card') { panelCard(); drawNext(); return; }
+  if (!P) return;
   if (light) { if (!frameReq) frameReq = requestAnimationFrame(() => { frameReq = 0; render(); }); return; }
-  $('undo').hidden = !S.undo.length || !(['level', 'points', 'sclera'].includes(step));
+  $('undo').hidden = !P.undo.length || !(['level', 'points', 'sclera'].includes(step));
   $('compare').hidden = step !== 'morph';
-  document.body.toggleAttribute('data-noimg', step === 'sclera' && !S.eye.src[S.eye.shot]);
-  if (['level', 'points', 'analysis', 'morph'].includes(step) || (step === 'sclera' && S.eye.src[S.eye.shot])) { scene = buildScene(); stage.set(scene); }
-  ({ level: panelLevel, points: panelPoints, analysis: panelAnalysis, morph: panelMorph, card: panelCard, sclera: panelSclera })[step]?.();
+  document.body.toggleAttribute('data-noimg', step === 'sclera' && !P.eye.src[P.eye.shot]);
+  drawToggle();
+  if (['level', 'points', 'analysis', 'morph'].includes(step) || (step === 'sclera' && P.eye.src[P.eye.shot])) { scene = buildScene(); stage.set(scene); }
+  ({ level: panelLevel, points: panelPoints, analysis: panelAnalysis, morph: panelMorph, both: panelBoth, sclera: panelSclera })[step]?.();
+  drawNext();
 }
 
-const list = (ids) => ids.map((id) => POINTS[id].name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' och $1');
+// ---------- 3D ----------
+
+const scan = createScan({ get: () => S.scan, set: (v) => { S.scan = v; scanPart = null; }, step: () => step, go: (to) => go(to), render: () => { render(); drawSteps(); }, faceMm: () => S.faceMm });
+let scanPart = null;
+function panelScan() {
+  if (step !== 'scan') return;
+  $('scan-kept').hidden = !S.scan; if (S.scan) $('scan-kept').textContent = `${S.scan.demo ? 'Exempelhuvudet' : S.scan.name} är öppet. Väljer du en ny fil byts det ut.`;
+}
+// Ett påhittat exempel ska inte hamna på samma kort som egna bilder.
+const alike = () => !have().length || !scan.ready() || S.demo === S.scan.demo;
+const onCard = () => ({ photos: have().length > 0 && have().every((k) => calibrated(S.sides[k])) && (S.mode === 'photo' || alike()), scan: scan.ready() && (S.mode === 'scan' || alike()) });
+async function loadScanPart() { const p = await scan.cardPart(S.withMorph); if (step === 'card') { scanPart = p; panelCard(); } }
+
+// ---------- Höger och vänster sida ----------
+
+const toggles = Object.fromEntries(SIDES.map((s) => [s, $('sides').querySelector(`[data-side=${s}]`)]));
+function drawToggle() {
+  for (const s of SIDES) {
+    const q = S.sides[s];
+    toggles[s].textContent = !q ? `Lägg till ${SIDE[s].low} sida` : `${SIDE[s].name} sida${step === 'level' && calibrated(q) ? ' ✓' : ''}`;
+    toggles[s].setAttribute('aria-pressed', S.side === s);
+    toggles[s].classList.toggle('add', !q);
+  }
+}
+for (const s of SIDES) toggles[s].onclick = () => { if (!S.sides[s]) go('photo'); else if (s !== S.side) { use(s); enter(); } };
+
+const slots = Object.fromEntries(SIDES.map((s) => {
+  const { name, low, dir } = SIDE[s], ns = 'http://www.w3.org/2000/svg';
+  const face = document.createElementNS(ns, 'svg'), shape = document.createElementNS(ns, 'use');
+  face.setAttribute('viewBox', '0 0 300 400'); face.setAttribute('aria-hidden', 'true'); shape.setAttribute('href', '#face'); face.append(shape);
+  if (dir < 0) face.classList.add('flip');
+  const thumb = el('canvas', { width: 480, height: 480 }); thumb.setAttribute('role', 'img'); thumb.setAttribute('aria-label', `Din bild av ${low} sida`);
+  const file = el('input', { type: 'file', accept: 'image/*', onchange(e) { loadFile(e.target.files[0], s); e.target.value = ''; } });
+  file.id = `file-${s}`;
+  const word = el('span'), pick = el('label', { className: 'btn' }, word, file), again = el('button', { type: 'button', textContent: 'Fota om', onclick: () => shoot([s]) });
+  $('slots').append(el('div', { className: 'slot' }, el('h3', { textContent: `${name} sida` }), el('div', { className: 'thumb' }, face, thumb), el('p', { className: 'fine', textContent: `Näsan pekar åt ${low}` }), pick, again));
+  return [s, { face, thumb, word, pick, again }];
+}));
+function panelPhoto() {
+  const missing = SIDES.filter((s) => !S.sides[s]);
+  for (const s of SIDES) {
+    const q = S.sides[s], t = slots[s];
+    t.face.toggleAttribute('hidden', !!q); t.thumb.hidden = !q; t.again.hidden = !q || !camera;
+    t.word.textContent = q ? 'Byt bild' : 'Välj en bild'; t.pick.classList.toggle('main', !q && !camera);
+    if (q) {
+      const g = t.thumb.getContext('2d'), k = Math.min(480 / q.src.width, 480 / q.src.height), w = q.src.width * k, h = q.src.height * k;
+      g.clearRect(0, 0, 480, 480); g.imageSmoothingQuality = 'high'; g.drawImage(q.src, (480 - w) / 2, (480 - h) / 2, w, h);
+    }
+  }
+  $('use-camera').hidden = !camera || !missing.length;
+  $('use-camera').textContent = missing.length === 1 ? `Fota ${SIDE[missing[0]].low} sida` : 'Fota båda sidorna';
+  $('demo2').hidden = !missing[1]; $('restart').hidden = !!missing[1];
+}
+function showSlots() { go('photo'); $('slots').scrollIntoView({ block: 'center' }); }
+
+// Näsans riktning avslöjar om bilden ligger på fel sida eller om samma sida är fotad två gånger.
+function sideNote() {
+  const o = S.sides[other(S.side)], now = SIDE[S.side], alt = SIDE[other(S.side)], facing = (q) => dirOf(q.calib.por, q.calib.or);
+  const wrong = calibrated(P) && facing(P) !== now.dir, twice = wrong && o && calibrated(o) && facing(o) === facing(P);
+  $('side-note').hidden = !wrong; if (!wrong) return;
+  $('side-text').textContent = twice ? `Näsan pekar åt ${alt.low} i båda bilderna, så de ser ut att visa samma sida. Byt bilden om det inte är en spegelvänd selfie.`
+    : `Näsan pekar åt ${alt.low}, så bilden ser ut att visa ${alt.low} sida. Är det en spegelvänd selfie är allt i sin ordning.`;
+  $('side-fix').textContent = twice ? 'Byt bild' : o ? 'Låt bilderna byta plats' : `Flytta till ${alt.low} sida`;
+  $('side-fix').onclick = twice ? showSlots : () => { S.sides = { right: S.sides.left, left: S.sides.right }; use(other(S.side)); render(); drawSteps(); };
+}
+
 function chip(name, pressed, ok, onclick) {
   const b = el('button', { type: 'button', onclick, className: ok ? 'ok' : '' }, el('i'), name);
   b.setAttribute('aria-pressed', pressed); return b;
 }
 
 function panelLevel() {
-  $('calib').replaceChildren(...['por', 'or'].map((id) => chip(CALIB[id].name, S.sel === id, S.set[id], () => { S.sel = id; render(); })));
-  $('calib-help').textContent = CALIB[S.sel].help;
-  const both = S.set.por && S.set.or, p = headPitch(S.calib.por, S.calib.or);
+  $('calib').replaceChildren(...['por', 'or'].map((id) => chip(CALIB[id].name, P.sel === id, P.set[id], () => { P.sel = id; render(); })));
+  $('calib-help').textContent = CALIB[P.sel].help;
+  const both = P.set.por && P.set.or, p = headPitch(P.calib.por, P.calib.or);
   $('tilt').textContent = !both ? 'Tryck i bilden där punkten ska sitta. Dra sedan för att finjustera.'
     : Math.abs(p) > 30 ? `Lutningen blir ${plain(p)}°. Kontrollera att punkterna sitter rätt.`
       : Math.abs(p) < 1 ? 'Skallen är redan vågrät.' : `Huvudet lutar ${plain(p)}° ${p > 0 ? 'bakåt' : 'framåt'}. Appen rätar upp det i nästa steg.`;
-  say('photo-note', S.note);
-  $('next').disabled = !calibrated();
+  say('photo-note', P.note);
+  sideNote();
   drawSteps();
 }
 
+const listed = (ids) => ids.map((id) => POINTS[id].name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' och $1');
 function panelPoints() {
-  const ids = Object.keys(POINTS), soft = ids.filter((id) => S.soft[id]);
-  $('found').textContent = S.quality === 'none' ? 'Konturen gick inte att hitta i den här bilden. Punkterna är utplacerade på ett ungefär, så gå igenom alla.'
-    : S.quality === 'weak' ? 'Konturen är otydlig på några ställen. Gå igenom alla punkter.'
-      : soft.length ? `${ids.length - soft.length} av ${ids.length} punkter är hittade eller satta. Kontrollera ${list(soft)}, som bara är uppskattade.`
+  const ids = Object.keys(POINTS), soft = ids.filter((id) => P.soft[id]);
+  $('found').textContent = P.quality === 'none' ? 'Konturen gick inte att hitta i den här bilden. Punkterna är utplacerade på ett ungefär, så gå igenom alla.'
+    : P.quality === 'weak' ? 'Konturen är otydlig på några ställen. Gå igenom alla punkter.'
+      : soft.length ? `${ids.length - soft.length} av ${ids.length} punkter är hittade eller satta. Kontrollera ${listed(soft)}, som bara är uppskattade.`
         : 'Alla punkter är hittade eller satta. Kontrollera dem gärna en gång till.';
-  $('picks').replaceChildren(...ids.map((id) => chip(POINTS[id].name, S.psel === id, S.ok.has(id), () => { S.psel = id; render(); })));
-  $('pt-name').textContent = POINTS[S.psel].name; $('pt-help').textContent = POINTS[S.psel].help;
-  $('next-pt').textContent = S.ok.size >= ids.length ? 'Alla punkter är kontrollerade' : 'Sitter rätt, nästa punkt';
-  $('next-pt').disabled = S.ok.size >= ids.length;
+  $('picks').replaceChildren(...ids.map((id) => chip(POINTS[id].name, P.psel === id, P.ok.has(id), () => { P.psel = id; render(); })));
+  $('pt-name').textContent = POINTS[P.psel].name; $('pt-help').textContent = POINTS[P.psel].help;
+  $('next-pt').textContent = P.ok.size >= ids.length ? 'Alla punkter är kontrollerade' : 'Sitter rätt, nästa punkt';
+  $('next-pt').disabled = P.ok.size >= ids.length;
 }
 
 // ---------- Undervita ----------
 
-function pickEye(id) { S.eye.sel = id; render(); fitStage(); }
+function pickEye(id) { P.eye.sel = id; render(); fitStage(); }
 function setShot(shot, src, pts = {}) {
-  S.eye.shot = shot; S.eye.src[shot] = src; S.eye.pts[shot] = pts; S.undo = [];
+  P.eye.shot = shot; P.eye.src[shot] = src; P.eye.pts[shot] = pts; P.undo = [];
   pickEye(Object.keys(EYE_POINTS).find((k) => !pts[k]) || 'iris');
 }
 function panelSclera() {
-  const E = S.eye, p = E.pts[E.shot], has = !!E.src[E.shot], a = result(), t = scleraText(a.eye, a.vector);
+  const E = P.eye, p = E.pts[E.shot], has = !!E.src[E.shot], a = result(), t = scleraText(a.eye, a.vector);
   $('eye-result').hidden = !t;
   if (t) $('eye-result').replaceChildren(el('p', { className: 'big', textContent: t.lead }), el('p', { textContent: t.body }));
   $('eye-shots').replaceChildren(...Object.entries(EYE_SHOTS).map(([k, s]) => {
-    const b = el('button', { type: 'button', textContent: s.name + (complete(E.pts[k]) ? ' ✓' : ''), onclick: () => { E.shot = k; S.undo = []; pickEye(Object.keys(EYE_POINTS).find((id) => !E.pts[k][id]) || 'iris'); } });
+    const b = el('button', { type: 'button', textContent: s.name + (complete(E.pts[k]) ? ' ✓' : ''), onclick: () => { E.shot = k; P.undo = []; pickEye(Object.keys(EYE_POINTS).find((id) => !E.pts[k][id]) || 'iris'); } });
     b.setAttribute('aria-pressed', E.shot === k); return b;
   }));
   $('eye-get').hidden = has; $('eye-edit').hidden = !has;
   $('eye-how').textContent = EYE_SHOTS[E.shot].help;
-  $('eye-demo').hidden = !S.demo; $('eye-main').hidden = !!S.demo;
+  $('eye-demo').hidden = !P.demo; $('eye-main').hidden = !!P.demo;
   if (!has) return;
   $('eye-picks').replaceChildren(...Object.entries(EYE_POINTS).map(([id, q]) => chip(q.name, E.sel === id, !!p[id], () => pickEye(id))));
   $('eye-help').textContent = EYE_POINTS[E.sel].help;
@@ -341,7 +461,7 @@ function panelAnalysis() {
         el('span', { textContent: r.label }), el('b', { textContent: valueText(r) }), bar(r),
         el('small', { textContent: r.ref ? `Riktvärde ${refText(r)}${r.unit === '°' ? '' : ' mm'}: ${r.verdict}` : S.group === 'bl' ? 'Strecket är linjen. Riktvärde saknas för foto.' : 'Strecket är hornhinnan.' })))),
       ...e.notes.map((t) => el('p', { textContent: t })),
-      ...(e.todo ? [el('div', { className: 'act' }, el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { S.psel = e.todo; go('points'); } }))] : []),
+      ...(e.todo ? [el('div', { className: 'act' }, el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { P.psel = e.todo; go('points'); } }))] : []),
     );
   }
   if (S.group === 'vector') {
@@ -354,14 +474,10 @@ function panelAnalysis() {
   $('pose-lvl').setAttribute('aria-pressed', !S.raw); $('pose-raw').setAttribute('aria-pressed', S.raw);
 }
 
-// '+4,5 mm'. Tecken bara på reglage som går åt båda hållen.
-function amtText(k) {
-  const v = S.amt[k], [lo, , , unit] = CONTROLS[k];
-  return `${v < 0 ? '−' : v > 0 && lo < 0 ? '+' : ''}${String(Math.abs(v)).replace('.', ',')}${unit}`;
-}
+const outText = (k, unit = CONTROLS[k][3]) => (k !== 'tight' && P.amt[k] ? amtText(P.amt[k], unit) : `${P.amt[k]}${unit}`);
 function slider(k, [name, lo, hi, help]) {
   const [min, max, stepBy] = CONTROLS[k];
-  const input = el('input', { type: 'range', id: `sl-${k}`, min, max, step: stepBy, value: S.amt[k], oninput() { S.amt[k] = +this.value; render(true); } });
+  const input = el('input', { type: 'range', id: `sl-${k}`, min, max, step: stepBy, value: P.amt[k], oninput() { P.amt[k] = +this.value; render(true); } });
   input.style.setProperty('--zero', (START[k] - min) / (max - min));
   const box = el('div', { className: 'slide' }, el('label', { htmlFor: input.id, textContent: name }), el('output', { id: `out-${k}` }), input, el('span', { textContent: lo }), el('span', { textContent: hi }));
   if (help) { box.append(el('p', { id: `help-${k}`, className: 'fine', textContent: help })); input.setAttribute('aria-describedby', `help-${k}`); }
@@ -370,57 +486,90 @@ function slider(k, [name, lo, hi, help]) {
 function panelMorph() {
   const tab = MORPH_TABS[S.tab], box = $('sliders'), keep = $('morph-tabs').scrollLeft;
   $('morph-tabs').replaceChildren(...Object.entries(MORPH_TABS).map(([id, t]) => {
-    const used = moves(S.amt).some((k) => k in t.sliders);
-    const b = el('button', { type: 'button', role: 'tab', textContent: t.name + (used ? ' •' : ''), onclick: () => { S.tab = id; render(); const t = $('morph-tabs').querySelector('[aria-selected=true]'); t.focus({ preventScroll: true }); t.scrollIntoView({ block: 'nearest', inline: 'center' }); } });
+    const used = moves(P.amt).some((k) => k in t.sliders);
+    const b = el('button', { type: 'button', role: 'tab', textContent: t.name + (used ? ' •' : ''), onclick: () => { S.tab = id; render(); const now = $('morph-tabs').querySelector('[aria-selected=true]'); now.focus({ preventScroll: true }); now.scrollIntoView({ block: 'nearest', inline: 'center' }); } });
     if (used) b.setAttribute('aria-label', `${t.name}, ändrad`);
     b.setAttribute('aria-selected', S.tab === id); return b;
   }));
   $('morph-tabs').scrollLeft = keep;
   // Bygg bara om reglagen när fliken byts, annars tappar fingret taget.
   if (box.dataset.tab !== S.tab) { box.dataset.tab = S.tab; box.replaceChildren(...Object.entries(tab.sliders).map(([k, t]) => slider(k, t))); }
-  for (const k in tab.sliders) { $(`sl-${k}`).value = S.amt[k]; $(`out-${k}`).textContent = amtText(k); }
+  for (const k in tab.sliders) { $(`sl-${k}`).value = P.amt[k]; $(`out-${k}`).textContent = outText(k); }
 
-  const a = result(), amt = toPx(S.amt, a.mmPerPx), T = morph.field.resolve(amt);
-  const all = (p, sag) => ({ ...measure(p, a.dir, a.mmPerPx), ...measureJaw(p, morph.f.por, a.mmPerPx), sag: sag * a.mmPerPx });
-  const v0 = all(morph.p, morph.field.sag), v1 = all(morphPoints(morph.field, amt, morph.p), T.sag);
-  $('delta').replaceChildren(...MORPH_ROWS[S.tab].filter((k) => k !== 'vector' || a.vector !== 'unknown').map((k) => {
-    const deg = k === 'nla' || k === 'gonial', u = deg ? '°' : ' mm', t = deg || k === 'throat' || k === 'sag' || k === 'fold' ? plain : fmt;
-    return el('div', {}, el('dt', { textContent: MORPH_LABELS[k] }), el('dd', { textContent: (t(v0[k]) === t(v1[k]) ? '' : `${t(v0[k])} → `) + t(v1[k]) + u }));
-  }));
-
-  const loose = (tab.need || []).filter((id) => S.soft[id]);
+  const { from, after: to } = morphed(P, result()), o = S.sides[other(S.side)];
+  $('delta').replaceChildren(...MORPH_ROWS[S.tab].filter((k) => k in from).map((k) => el('div', {}, el('dt', { textContent: MORPH_LABELS[k] }), el('dd', { textContent: stepText(k, from[k], to[k]) }))));
+  const loose = (tab.need || []).filter((id) => P.soft[id]);
   $('morph-loose').hidden = !loose.length;
   if (loose.length) $('morph-loose').replaceChildren(
-    el('p', { textContent: `Punkter som bara är uppskattade: ${list(loose)}. Sätt dem först, annars hamnar förändringen fel.` }),
-    el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { S.psel = loose[0]; go('points'); } }));
+    el('p', { textContent: `Punkter som bara är uppskattade: ${listed(loose)}. Sätt dem först, annars hamnar förändringen fel.` }),
+    el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { P.psel = loose[0]; go('points'); } }));
   $('morph-notes').replaceChildren(...tab.notes.map((t) => el('p', { textContent: t })));
+  $('copy').hidden = !o; if (!o) return;
+  $('copy').disabled = sameAmt(P.amt, o.amt);
+  $('copy').textContent = $('copy').disabled ? 'Lika på båda sidorna' : `Kopiera till ${SIDE[other(S.side)].low} sida`;
+}
+
+// ---------- Jämför ----------
+
+const tile = (q, size, scale, after) => {
+  const m = prepMorph(q), a = result(q);
+  return photoTile(size, scale, after ? m.m.render(morphPx(q, a)) : m.base, [1, 0, 0, 1, 0, 0], faceRect(m.p, m.f), after ? (g, view) => drawGhost(m, m.field.resolve(morphPx(q, a)), makePen(g, scale), view) : null, [q.src, m.f.m]);
+};
+const table = (caption, heads, rows) => el('table', {}, el('caption', { className: 'vh', textContent: caption }),
+  el('thead', {}, el('tr', {}, el('td'), ...heads.map((t) => el('th', { scope: 'col', textContent: t })))),
+  el('tbody', {}, ...rows.map(([label, cells, mark]) => el('tr', { className: mark ? 'mark' : '' }, el('th', { scope: 'row', textContent: label.replace('E-line', 'E-\u2060line') }), ...cells.map((t) => el('td', { className: t === SAME ? 'same' : '', textContent: t }))))));
+
+function panelBoth() {
+  const list = have().map((side) => { const q = S.sides[side], a = result(q); return { side, q, a, amt: q.amt, ...morphed(q, a) }; });
+  const any = list.some((s) => moved(s.amt)), t = changesText(list), heads = list.map((s) => SIDE[s.side].name);
+  $('both-lead').textContent = t.lead;
+  $('both-body').textContent = t.body; $('both-body').hidden = !t.body;
+  $('both-seg').hidden = !any;
+  $('show-after').setAttribute('aria-pressed', !S.before); $('show-before').setAttribute('aria-pressed', S.before);
+  $('both-pics').replaceChildren(...list.map(({ side, q }) => {
+    const c = tile(q, PAIR, 2.4, !S.before); c.setAttribute('role', 'img');
+    c.setAttribute('aria-label', `${SIDE[side].name} sida${S.before || !moved(q.amt) ? ', original' : ', med dina ändringar'}`);
+    return el('figure', {}, c, el('figcaption', { textContent: `${SIDE[side].name} sida` }), el('button', { type: 'button', textContent: moved(q.amt) ? 'Ändra' : 'Testa ändringar', onclick: () => go('morph', side) }));
+  }));
+  $('both-changes').hidden = !any;
+  if (any) {
+    $('both-changes').replaceChildren(
+      el('h3', { textContent: 'Dina ändringar' }), table('Dina ändringar per sida', heads, changeRows(list).map((r) => [...r, true])),
+      el('h3', { textContent: 'Måtten före och efter' }), table('Måtten före och efter per sida', heads, changeKeys(list).map((k) => [FULL[k], list.map((s) => stepText(k, s.from[k], s.after[k]))])));
+  }
+  const missing = SIDES.find((s) => !S.sides[s]);
+  $('both-add').hidden = !missing; $('both-diff').hidden = !!missing;
+  if (missing) { $('both-add-text').textContent = `Du har bara en bild av ${SIDE[other(missing)].low} sida. Lägg till ${SIDE[missing].low} sida för att se om de skiljer sig åt.`; $('both-add-go').textContent = `Lägg till ${SIDE[missing].low} sida`; return; }
+  const d = diffSides(list[0].a, list[1].a, DIFF_KEYS);
+  $('both-diff').replaceChildren(el('h3', { textContent: 'Skillnad mellan sidorna på dina foton' }), el('p', { textContent: sidesText(d) }),
+    table('Mått på originalbilderna', [...heads, 'Skillnad'], d.map((q) => [FULL[q.key], [oneText(q.key, q.right), oneText(q.key, q.left), diffText(q)], q.clear])),
+    el('p', { className: 'fine', textContent: SIDES_NOTE }));
 }
 
 // ---------- Kortet ----------
 
-function photoTile(size, scale, src, m, rect, overlay) {
+// under: [bild, matris] som ritas först och fyller det som huvudbilden inte täcker.
+function photoTile(size, scale, src, m, rect, overlay, under) {
   const c = document.createElement('canvas'); c.width = size.w * scale; c.height = size.h * scale;
   const g = c.getContext('2d'); g.fillStyle = '#e9e2df'; g.fillRect(0, 0, c.width, c.height);
   // Fyll rutan helt; utsnittet växer på den kortare ledden.
   const s = Math.min(c.width / rect.w, c.height / rect.h);
   const view = [s, 0, 0, s, c.width / 2 - (rect.x + rect.w / 2) * s, c.height / 2 - (rect.y + rect.h / 2) * s];
-  g.save(); g.imageSmoothingQuality = 'high'; g.transform(...view); g.transform(...m); g.drawImage(src, 0, 0); g.restore();
+  for (const [img, t] of [...(under ? [under] : []), [src, m]]) { g.save(); g.imageSmoothingQuality = 'high'; g.transform(...view); g.transform(...t); g.drawImage(img, 0, 0); g.restore(); }
   overlay?.(g, view);
   return c;
 }
 
-const moved = () => moves(S.amt).length > 0;
 function cardData() {
-  const f = frame(), p = mapPts(f.m), a = result(), rect = faceRect(p, f);
-  const qs = questions(a, S.ctx);
-  const photo = photoTile(PHOTO, 3.2, S.src, f.m, rect, (g, view) => drawLines(g, view, p, a, visible(a, Object.keys(GROUPS)), { k: 3.2 * 0.72, values: false }));
-  let mo = null;
-  if (S.withMorph && moved()) {
-    prepMorph();
-    mo = { image: photoTile(MORPH, 3.2, morph.m.render(toPx(S.amt, a.mmPerPx)), [1, 0, 0, 1, 0, 0], rect), caption: `Egen visualisering: ${moves(S.amt).map((k) => `${MORPH_SHORT[k]} ${amtText(k)}`).join(', ')}. Ingen prognos.` };
-  }
-  const demo = S.demo ? ' (exempelbild)' : '';
-  return { a, photo, morph: mo, notes: S.notes, qs, questions: qs.filter((q) => !S.off.has(q.id)).map((q) => q.text), date: new Date().toLocaleDateString('sv-SE') + demo };
+  const on = onCard(), use = on.photos ? have() : [], pair = use.length > 1, part = on.scan ? scanPart : null, size = pair ? PAIR : PHOTO, changed = S.withMorph && use.some((s) => moved(S.sides[s].amt));
+  const sides = use.map((side) => {
+    const q = S.sides[side], f = frame(false, q), p = mapPts(f.m, q.pts), a = result(q);
+    const photo = photoTile(size, 3.2, q.src, f.m, faceRect(p, f), (g, view) => drawLines(g, view, p, a, visible(a, Object.keys(GROUPS)), { k: pair ? 1.9 : 2.3, values: false }));
+    return { side, a, photo, amt: q.amt, ...(changed && { ...morphed(q, a), before: tile(q, PAIR, 3.2, false), changed: tile(q, PAIR, 3.2, true) }) };
+  });
+  const diffs = pair ? diffSides(sides[0].a, sides[1].a, Object.keys(sides[0].a.v).filter((k) => !['nose', 'tip', 'fold'].includes(k))) : [];
+  const qs = questions(sides, S.ctx, diffs, on.scan ? { asym: scan.asymClear() } : null);
+  return { sides, diffs, changed, scan: part, notes: S.notes, qs, questions: qs.filter((q) => !S.off.has(q.id)).map((q) => q.text), date: new Date().toLocaleDateString('sv-SE') + ((use.length ? S.demo : S.scan?.demo) ? ' (exempel)' : '') };
 }
 
 const tick = (text, checked, onchange, id) => { const i = el('input', { type: 'checkbox', checked, onchange, id }); return el('label', { className: 'tick' }, i, el('span', { textContent: text })); };
@@ -430,17 +579,19 @@ function panelCard() {
   const fill = (id, nodes) => { const f = $(id), at = document.activeElement?.id; f.replaceChildren(f.querySelector('legend'), ...nodes); if (at && f.querySelector(`#${at}`)) $(at).focus(); };
   fill('ctx', Object.entries(CONTEXT).map(([k, t]) => tick(t, !!S.ctx[k], (e) => { S.ctx[k] = e.target.checked; render(); }, `ctx-${k}`)));
   fill('qs', c.qs.map((q) => tick(q.text, !S.off.has(q.id), (e) => { e.target.checked ? S.off.delete(q.id) : S.off.add(q.id); drawSheet(); }, `q-${q.id}`)));
-  $('morph-tick').hidden = !moved();
+  const on = onCard(); $('morph-tick').hidden = !((on.photos && have().some((s) => moved(S.sides[s].amt))) || (on.scan && scan.changed()));
   drawSheet(c);
 }
 function drawSheet(c = cardData()) {
-  const d = canvasDoc(2.2), { cut } = layoutCard(d, c), s = $('sheet');
-  s.width = d.canvas.width; s.height = d.canvas.height; s.getContext('2d').drawImage(d.canvas, 0, 0);
-  say('save-msg', cut ? 'Allt får inte plats på en sida. Ta bort en fråga eller korta anteckningarna.' : '');
+  if (!c.sides.length && !c.scan) return; // skanningens bilder är på väg
+  const d = canvasDoc(2.2), s = $('sheet'); layoutCard(d, c);
+  const all = d.canvas; s.width = all.width; s.height = all.height; s.getContext('2d').drawImage(all, 0, 0);
+  say('save-msg');
 }
 
 async function save(kind) {
-  const c = cardData(), stamp = new Date().toLocaleDateString('sv-SE'), name = `sidoprofil-${stamp}.${kind}`;
+  const c = cardData(); if (!c.sides.length && !c.scan) return;
+  const stamp = new Date().toLocaleDateString('sv-SE'), name = `sidoprofil-${stamp}.${kind}`;
   let blob;
   if (kind === 'pdf') { const d = pdfDoc(); layoutCard(d, c); blob = d.blob('Sidoprofil inför konsultation'); }
   else { const d = canvasDoc(3); layoutCard(d, c); blob = await new Promise((r) => d.canvas.toBlob(r, 'image/png')); }
@@ -463,10 +614,14 @@ async function save(kind) {
 
 // ---------- Navigering ----------
 
-const calibrated = () => S.set.por && S.set.or && Math.abs(S.calib.or.x - S.calib.por.x) >= 25;
-const reachable = (s) => s === 'photo' || (S.src && (s === 'level' || calibrated()));
+const steps = () => (S.mode === 'scan' ? SCAN_STEPS : STEPS);
+const calibrated = (q) => q.set.por && q.set.or && Math.abs(q.calib.or.x - q.calib.por.x) >= 25;
+const reachable = (s) => (s === 'photo' || s === 'scan' ? true : s === 'turn' ? !!S.scan : isScan(s) || (s === 'card' && S.mode === 'scan') ? scan.ready() : reachPhoto(s));
+const reachPhoto = (s) => have().length > 0 && (s === 'level' || have().every((k) => calibrated(S.sides[k])));
+// Sidan som återstår i ett steg där båda ska gås igenom.
+const pending = (st, not) => have().find((s) => s !== not && (st === 'level' ? !calibrated(S.sides[s]) : ['points', 'morph'].includes(st) && !S.sides[s].seen.has(st)));
 function drawSteps() {
-  $('steps').replaceChildren(...STEPS.map(([id, name]) => {
+  $('steps').replaceChildren(...steps().map(([id, name]) => {
     const b = el('button', { type: 'button', textContent: name, disabled: !reachable(id), onclick: () => go(id) });
     if (id === (step === 'sclera' ? 'analysis' : step)) b.setAttribute('aria-current', 'step');
     return el('li', {}, b);
@@ -474,22 +629,51 @@ function drawSteps() {
   $('steps').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-function go(to) {
+function drawNext() {
+  const wait = pending(step, S.side), n = have().length;
+  $('next').textContent = wait ? `Vidare till ${SIDE[wait].low} sida` : {
+    photo: n === 1 ? 'Fortsätt med en sida' : 'Vidare', level: n > 1 ? 'Räta upp bilderna' : 'Räta upp bilden', analysis: 'Testa förändringar',
+    morph: n > 1 ? 'Jämför sidorna' : 'Visa sammanställning', both: 'Gör ett kort', card: S.mode === 'scan' ? 'Öppna en ny skanning' : 'Byt bilder', sclera: 'Klar',
+    turn: 'Vidare till punkterna', marks: 'Visa i 3D', form: 'Gör ett kort',
+  }[step] || 'Vidare';
+  $('next').disabled = step === 'photo' ? !n : step === 'scan' ? !S.scan : step === 'turn' ? !scan.ready() : step === 'level' ? !calibrated(P) : false;
+}
+
+function go(to, side = S.side) {
   const from = step;
-  if (['points', 'analysis', 'morph', 'card'].includes(to)) findPoints();
-  step = to; holding = false; S.raw = false;
+  step = to; S.raw = false;
+  if (isScan(to)) S.mode = 'scan'; else if (to !== 'card' && to !== 'start') S.mode = 'photo';
+  if (!['turn', 'marks', 'form'].includes(to)) scan.leave();
+  use(S.sides[side] ? side : have()[0] || 'right');
   document.body.dataset.step = to;
-  $('next').disabled = to === 'photo' && !S.src;
-  $('next').textContent = { level: 'Räta upp bilden', analysis: 'Testa förändringar', morph: 'Gör ett kort', card: 'Ny bild', sclera: 'Klar' }[to] || 'Vidare';
   $('panel').scrollTop = 0;
-  stage.size(); render(); drawSteps(); fitStage();
-  if (from === 'level' && to === 'points') swing();
+  stage.size(); enter(from === 'level' && to === 'points');
+}
+
+// Visar steget för den valda sidan.
+function enter(turn = false) {
+  if (step === 'card') { scanPart = null; if (onCard().scan) loadScanPart(); }
+  if (P) {
+    if (['points', 'analysis', 'sclera', 'morph'].includes(step)) findPoints();
+    if (step === 'both' || (step === 'card' && onCard().photos)) have().forEach((s) => findPoints(S.sides[s]));
+    turn ||= step === 'points' && !P.seen.has(step);
+    P.seen.add(step);
+  }
+  render(); drawSteps(); if (P) fitStage();
+  if (turn && P) swing();
+}
+
+function next() {
+  if (step === 'sclera') return go('analysis');
+  if (step === 'card') return S.mode === 'scan' ? go('scan') : showSlots();
+  const wait = pending(step, S.side), to = wait ? step : after(1);
+  return go(to, wait || pending(to));
 }
 
 function fitStage() {
-  if (step === 'level') stage.fit({ x: 0, y: 0, w: S.src.width, h: S.src.height });
+  if (step === 'level') stage.fit({ x: 0, y: 0, w: P.src.width, h: P.src.height });
   else if (step === 'sclera') {
-    const E = S.eye, src = E.src[E.shot], { por, or } = E.pts[E.shot]; if (!src) return;
+    const E = P.eye, src = E.src[E.shot], { por, or } = E.pts[E.shot]; if (!src) return;
     if (por && or && (E.sel === 'iris' || E.sel === 'lid')) {
       const L = Math.hypot(or.x - por.x, or.y - por.y);
       stage.fit({ x: or.x - 0.25 * L, y: or.y - 0.44 * L, w: 0.5 * L, h: 0.46 * L });
@@ -504,7 +688,7 @@ function swing() {
   const tickFn = (t) => {
     if (scene !== final) return;
     const k = Math.min(1, (t - t0) / 650), e = 1 - (1 - k) ** 3;
-    if (k < 1) { stage.set({ image: S.src, m: f.at(f.rot * e), points: [] }); requestAnimationFrame(tickFn); } else stage.set(final);
+    if (k < 1) { stage.set({ image: P.src, m: f.at(f.rot * e), points: [] }); requestAnimationFrame(tickFn); } else stage.set(final);
   };
   tickFn(t0);
 }
@@ -535,55 +719,64 @@ for (const n of document.querySelectorAll('[data-nudge]')) {
 $('home').onclick = () => go('start');
 $('go-photo').onclick = () => go('photo');
 $('go-demo').onclick = $('demo2').onclick = loadDemo;
-$('file').onchange = (e) => { loadFile(e.target.files[0]); e.target.value = ''; };
-const camera = cameraPossible() && !hosted;
-$('use-camera').hidden = $('eye-camera').hidden = !camera;
-if (!camera) $('pick-label').classList.add('main');
-$('use-camera').onclick = async () => {
-  say('photo-msg');
-  try { const r = await openCamera(); if (r) begin(toCanvas(r.canvas, r.canvas.width, r.canvas.height), { levelKnown: r.levelKnown }); }
-  catch { say('photo-msg', 'Kameran går inte att använda här. Ta bilden med telefonens vanliga kamera och välj den sedan med Välj en bild.'); $('use-camera').hidden = true; }
-};
+$('restart').onclick = () => { clearPhotos(); go('photo'); };
+$('go-scan').onclick = $('photo-scan').onclick = () => go('scan');
+$('scan-photo').onclick = () => go('photo');
+if (!can3D()) say('scan-msg', 'Webbläsaren kan inte visa 3D. Uppdatera den, eller prova en annan.');
+$('eye-camera').hidden = !camera;
+$('use-camera').onclick = () => shoot(SIDES.filter((s) => !S.sides[s]));
 $('eye-file').onchange = async (e) => {
-  const file = e.target.files[0], shot = S.eye.shot; e.target.value = ''; say('eye-msg'); if (!file) return;
+  const file = e.target.files[0], shot = P.eye.shot; e.target.value = ''; say('eye-msg'); if (!file) return;
   const url = URL.createObjectURL(file);
   try { const img = new Image(); img.src = url; await img.decode(); setShot(shot, toCanvas(img, img.naturalWidth, img.naturalHeight)); } catch { say('eye-msg', 'Bilden gick inte att öppna. Prova en JPEG eller PNG.'); } finally { URL.revokeObjectURL(url); }
 };
 $('eye-camera').onclick = async () => {
   say('eye-msg');
-  try { const r = await openCamera(); if (r) setShot(S.eye.shot, toCanvas(r.canvas, r.canvas.width, r.canvas.height)); } catch { say('eye-msg', 'Kameran går inte att använda här. Välj en bild i stället.'); $('eye-camera').hidden = true; }
+  try { const [r] = await openCamera([{ dir: SIDE[S.side].dir }]); if (r) setShot(P.eye.shot, toCanvas(r.canvas, r.canvas.width, r.canvas.height)); } catch { say('eye-msg', 'Kameran går inte att använda här. Välj en bild i stället.'); $('eye-camera').hidden = true; }
 };
-$('eye-main').onclick = () => setShot(S.eye.shot, S.src, { por: { ...S.calib.por }, or: { ...S.calib.or } });
+$('eye-main').onclick = () => setShot(P.eye.shot, P.src, { por: { ...P.calib.por }, or: { ...P.calib.or } });
 $('eye-demo').onclick = () => {
-  for (const [shot, o] of [['level', { tilt: 1 }], ['relaxed', { tilt: -10, gaze: 2.6 }]]) { const d = demoPhoto(o); setShot(shot, d.canvas, { por: d.por, or: d.or, iris: d.iris, lid: d.lid }); }
+  for (const [shot, o] of [['level', { tilt: 1 }], ['relaxed', { tilt: -10, gaze: 2.6 }]]) { const d = demoPhoto({ dir: SIDE[S.side].dir, ...o }); setShot(shot, d.canvas, { por: d.por, or: d.or, iris: d.iris, lid: d.lid }); }
 };
-$('eye-clear').onclick = () => { S.eye.src[S.eye.shot] = null; S.eye.pts[S.eye.shot] = {}; S.eye.sel = 'por'; S.undo = []; render(); };
+$('eye-clear').onclick = () => { P.eye.src[P.eye.shot] = null; P.eye.pts[P.eye.shot] = {}; P.eye.sel = 'por'; P.undo = []; render(); };
 $('undo').onclick = undo;
 $('refit').onclick = fitStage;
 $('next-pt').onclick = () => {
-  const ids = Object.keys(POINTS); S.ok.add(S.psel); S.soft[S.psel] = false;
-  const i = ids.indexOf(S.psel), rest = [...ids.slice(i + 1), ...ids.slice(0, i)];
-  S.psel = rest.find((id) => S.soft[id] && !S.ok.has(id)) || rest.find((id) => !S.ok.has(id)) || S.psel; render();
+  const ids = Object.keys(POINTS); P.ok.add(P.psel); P.soft[P.psel] = false;
+  const i = ids.indexOf(P.psel), rest = [...ids.slice(i + 1), ...ids.slice(0, i)];
+  P.psel = rest.find((id) => P.soft[id] && !P.ok.has(id)) || rest.find((id) => !P.ok.has(id)) || P.psel; render();
 };
 for (const [id, raw] of [['pose-lvl', false], ['pose-raw', true]]) $(id).onclick = () => { S.raw = raw; render(); };
 $('face-mm').oninput = (e) => { const v = +e.target.value; S.faceMm = v >= 80 && v <= 150 ? v : null; render(); };
-$('reset').onclick = () => { S.amt = { ...START }; render(); };
+$('reset').onclick = () => { P.amt = { ...START }; render(); };
+$('copy').onclick = () => { S.sides[other(S.side)].amt = { ...P.amt }; render(); };
+for (const [id, before] of [['show-after', false], ['show-before', true]]) $(id).onclick = () => { S.before = before; render(); };
+$('both-add-go').onclick = showSlots;
 const hold = (v) => () => { if (holding !== v) { holding = v; render(); } };
 $('compare').onpointerdown = hold(true);
 for (const t of ['onpointerup', 'onpointerleave', 'onpointercancel', 'onblur', 'onkeyup']) $('compare')[t] = hold(false);
 $('compare').onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') hold(true)(); };
 $('compare').oncontextmenu = (e) => e.preventDefault();
 $('notes').oninput = (e) => { S.notes = e.target.value; clearTimeout(sheetTimer); sheetTimer = setTimeout(drawSheet, 250); };
-$('with-morph').onchange = (e) => { S.withMorph = e.target.checked; drawSheet(); };
+$('with-morph').onchange = (e) => { S.withMorph = e.target.checked; drawSheet(); if (onCard().scan) loadScanPart(); };
 $('save-pdf').onclick = () => save('pdf'); $('save-png').onclick = () => save('png');
-const order = ['start', ...STEPS.map((s) => s[0])];
-$('back').onclick = () => go(step === 'sclera' ? 'analysis' : order[Math.max(0, order.indexOf(step) - 1)]);
-$('next').onclick = () => (step === 'sclera' ? go('analysis') : step === 'card' ? go('photo') : go(order[order.indexOf(step) + 1]));
+const after = (d) => { const order = ['start', ...steps().map((q) => q[0])]; return order[Math.max(0, order.indexOf(step) + d)]; };
+$('back').onclick = () => go(step === 'sclera' ? 'analysis' : after(-1));
+$('next').onclick = next;
+// Två släppta bilder blir höger och vänster. En ensam hamnar på en tom plats, annars byts den sida som visas.
+async function dropFiles(files) {
+  const free = S.demo ? SIDES : SIDES.filter((s) => !S.sides[s]), to = files.length > 1 ? SIDES : [free[0] || S.side];
+  for (const [i, f] of files.entries()) await loadFile(f, to[i]);
+}
 addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('image/')); if (f) { go('photo'); loadFile(f); } });
+addEventListener('drop', (e) => {
+  e.preventDefault(); const files = [...(e.dataTransfer?.files || [])], pics = files.filter((x) => x.type.startsWith('image/')).slice(0, 2);
+  if (files.some((f) => /\.(obj|glb|gltf|ply|stl|zip|usdz)$/i.test(f.name))) { go('scan'); scan.open(files); } else if (pics.length) dropFiles(pics);
+});
 
 const heroRo = new ResizeObserver(drawHero); heroRo.observe($('hero').parentElement);
 document.fonts?.ready.then(() => { drawHero(); render(); });
+restart(); // nollställer även fält som webbläsaren minns från förra besöket
 drawSteps();
 
 if (!hosted && 'serviceWorker' in navigator && isSecureContext && self === top) navigator.serviceWorker.register('sw.js').catch(() => {});

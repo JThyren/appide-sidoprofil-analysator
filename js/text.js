@@ -1,6 +1,7 @@
 // All förklarande text om punkter, mått och frågor. Skild från koden så att den lätt kan granskas.
 import { REF } from './geometry.js';
 import { plain } from './overlay.js';
+import { SIDE, moved, sameAmt } from './sides.js';
 
 export const CALIB = {
   por: { name: 'Öronpunkt', help: 'Hörselgångens övre kant. Syns den inte: ta överkanten på den lilla brosktappen framför öronöppningen.' },
@@ -58,6 +59,18 @@ const ROW = {
   tvlLs: 'Överläpp', tvlLi: 'Underläpp', tvlPog: 'Haktipp',
   eLs: 'Överläpp', eLi: 'Underläpp', nla: 'Vinkel', vector: 'Kind mot hornhinna',
 };
+
+// Måtten med linjen utskriven, för tabeller där båda sidorna visas.
+export const FULL = {
+  blPog: 'Hakan mot Barcelona Line', tvlLs: 'Överläppen mot TVL', tvlLi: 'Underläppen mot TVL', tvlPog: 'Hakan mot TVL',
+  eLi: 'Underläppen mot E-line', nla: 'Nasolabialvinkel', vector: 'Kinden mot hornhinnan',
+  tip: 'Nästippen från näsroten', gonial: 'Käkvinkel (gonial)', throat: 'Hakans underkant till halsen',
+};
+export const DIFF_KEYS = ['blPog', 'tvlLs', 'tvlLi', 'tvlPog', 'nla', 'vector'];
+export const CHANGE_KEYS = ['blPog', 'tvlLs', 'eLi', 'nla'];
+// Mått som bara tas med när reglagen har ändrat dem. list: [{ from, after }], måtten före och efter.
+const EXTRA_KEYS = ['tip', 'vector', 'gonial', 'throat'];
+export const changeKeys = (list) => [...CHANGE_KEYS, ...EXTRA_KEYS.filter((k) => list.some((s) => k in s.from && Math.round(s.from[k]) !== Math.round(s.after[k])))];
 
 const verdict = (key, c) => {
   if (!c) return '';
@@ -191,9 +204,10 @@ export const MORPH_LABELS = {
   blPog: 'Hakan mot Barcelona Line', tvlPog: 'Hakan mot TVL', eLi: 'Underläppen mot E-line', fold: 'Hakveckets djup',
   throat: 'Hakans underkant till halsen', sag: 'Buktning under hakan', vector: 'Kinden mot hornhinnan', gonial: 'Käkvinkel (gonial)',
 };
+// Reglagens namn i tabeller, där rubriken i fliken inte syns.
 export const MORPH_SHORT = {
-  maxilla: 'överkäke', lipU: 'överläpp', jaw: 'underkäke', rot: 'vridning', lipL: 'underläpp', chin: 'haka', chinV: 'hakans höjd', fold: 'hakveck',
-  cheek: 'infraorbitalt implantat', angleV: 'käkvinkel nedåt', angleB: 'käkvinkel bakåt',
+  maxilla: 'Överkäke', lipU: 'Överläpp', jaw: 'Underkäke', rot: 'Underkäkens vridning', lipL: 'Underläpp', chin: 'Haka', chinV: 'Hakans höjd', fold: 'Hakveckets djup',
+  cheek: 'Infraorbitalt implantat', angleV: 'Käkvinkel nedåt', angleB: 'Käkvinkel bakåt',
 };
 
 export function posture(a) {
@@ -203,7 +217,74 @@ export function posture(a) {
   return `Huvudet lutade ${plain(p)}° ${a.pitch > 0 ? 'bakåt' : 'framåt'} i originalbilden. Utan vågrätning hade hakan sett ut att ligga ${plain(shift)} mm längre ${a.postureShift > 0 ? 'fram' : 'bak'}.${a.levelKnown ? '' : ' Det gäller om kameran hölls rakt.'}`;
 }
 
+// Skillnaden mellan originalbilderna. diffs från diffSides().
+export function sidesText(diffs) {
+  const clear = diffs.filter((d) => d.clear);
+  if (!clear.length) return 'Ingen skillnad mellan sidorna är större än osäkerheten.';
+  const list = clear.map((d) => {
+    const s = SIDE[d.diff > 0 ? 'right' : 'left'].low;
+    return `${FULL[d.key].toLowerCase().replace('barcelona line', 'Barcelona Line').replace('tvl', 'TVL')} (${plain(d.diff)}${d.key === 'nla' ? '° större' : ' mm längre fram'} på ${s} sida)`;
+  });
+  return `Större skillnad än osäkerheten: ${list.join(', ')}.`;
+}
+export const SIDES_NOTE = 'I en ren sidobild är konturen från panna till haka densamma från båda håll. Skiljer den sig åt beror det ofta på att huvudet var vridet eller lutat olika. Kinden och ögat kan däremot skilja sig på riktigt. Sneda käkar syns bäst rakt framifrån.';
+
+// list: [{ side, amt }] för de sidor som har en bild.
+export function changesText(list) {
+  const hit = list.filter((s) => moved(s.amt));
+  if (!hit.length) return { lead: 'Du har inte ändrat något än.', body: '' };
+  if (list.length === 1) return { lead: `Dina ändringar på ${SIDE[list[0].side].low} sida.`, body: '' };
+  if (hit.length === 1) return { lead: `Du har bara ändrat ${SIDE[hit[0].side].low} sida.`, body: '' };
+  if (sameAmt(list[0].amt, list[1].amt)) return { lead: 'Du har gjort samma ändringar på båda sidorna.', body: '' };
+  const [a, b] = list, uneven = ['maxilla', 'jaw', 'rot'].some((k) => a.amt[k] !== b.amt[k]);
+  return { lead: 'Du har ändrat sidorna olika mycket.', body: !uneven ? '' : 'Varje käke flyttas som ett stycke. Olika mycket på höger och vänster sida motsvarar att den vrids, och det måste planeras framifrån och med röntgen.' };
+}
+
+// ---------- 3D ----------
+
+export const MARKS3 = {
+  por: { name: 'Öronpunkt', help: 'Hörselgångens övre kant. Syns den inte: ta överkanten på den lilla brosktappen framför öronöppningen.' },
+  or: { name: 'Ögonhålans nederkant', help: 'Benkanten rakt under pupillen. Känn efter med ett finger på dig själv och markera samma höjd.' },
+  co: { name: 'Hornhinna', help: 'Ögats främsta punkt, mitt på pupillen. Ögon blir ofta ojämna i en skanning, så ta en punkt på ögonlocket bredvid om ytan ser trasig ut.' },
+  ch: { name: 'Under ögat', help: 'Kindens mest framträdande punkt rakt nedanför ögat, vid ögonhålans nederkant.' },
+  zy: { name: 'Kindben', help: 'Där kindbenet sticker ut mest, snett nedanför ögats yttre hörn.' },
+  go: { name: 'Käkvinkel', help: 'Hörnet där käkens nederkant svänger upp mot örat. Bit ihop och känn efter på dig själv.' },
+  n: { name: 'Näsrot', help: 'Den djupaste punkten i svackan mellan pannan och näsryggen.' },
+  pn: { name: 'Nästipp', help: 'Näsans främsta punkt.' },
+  sn: { name: 'Näsbas', help: 'Hörnet där näsans undersida möter överläppen.' },
+  ls: { name: 'Överläpp', help: 'Överläppens främsta punkt.' },
+  li: { name: 'Underläpp', help: 'Underläppens främsta punkt.' },
+  sm: { name: 'Hakveck', help: 'Den djupaste punkten i vecket under underläppen.' },
+  pog: { name: 'Haktipp', help: 'Hakans främsta punkt, mitt på hakan även om den sitter lite åt sidan.' },
+};
+export const SLIDERS3 = {
+  cheek: ['Kindben', 'Plattare', 'Mer framträdande'],
+  under: ['Under ögat', 'Bakåt', 'Framåt'],
+  angle: ['Käkvinkel', 'Smalare', 'Bredare'],
+  jaw: ['Underkäke och haka', 'Bakåt', 'Framåt'],
+  shift: ['Underkäken i sidled', 'Åt höger', 'Åt vänster'],
+  upper: ['Överläpp och tandlutning', 'Bakåt', 'Framåt'],
+  fold: ['Hakveckets djup', 'Grundare', 'Djupare'],
+};
+export const MEASURES3 = {
+  blPog: 'Hakan mot Barcelona Line', tvlLs: 'Överläppen mot TVL', eLi: 'Underläppen mot E-line', chin: 'Hakan mot mittlinjen',
+  vectorR: 'Kinden mot hornhinnan, höger', vectorL: 'Kinden mot hornhinnan, vänster', zyW: 'Bredd över kindbenen', goW: 'Bredd över käkvinklarna',
+};
+export const ASYM3 = {
+  chin: { name: 'Hakan från mittlinjen' }, zy: { name: 'Kindbenen', part: 'kindbenet' }, ch: { name: 'Under ögonen', part: 'kinden under ögat' }, go: { name: 'Käkvinklarna', part: 'käkvinkeln' },
+};
+const and = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} och ${list.at(-1)}` : list[0]);
+// rows: [{ key, value, err, clear }]. value > 0: hakan åt vänster, annars höger sida mer framträdande.
+export function asymText(rows) {
+  const hit = rows.filter((r) => r.clear), body = 'Mittlinjen räknas ut från pannan, ögonen och näsroten. Käken räknas inte in, så en sned haka syns som en avvikelse.';
+  if (!hit.length) return { lead: 'Ingen skillnad mellan sidorna är större än osäkerheten.', body };
+  const chin = hit.find((r) => r.key === 'chin'), parts = hit.filter((r) => r.key !== 'chin').map((r) => `${ASYM3[r.key].part} sticker ut ${plain(r.value)} mm mer på ${r.value > 0 ? 'höger' : 'vänster'} sida`);
+  const all = [...(chin ? [`hakan ligger ${plain(chin.value)} mm åt ${chin.value > 0 ? 'vänster' : 'höger'}`] : []), ...parts], t = and(all);
+  return { lead: `${t[0].toUpperCase()}${t.slice(1)}.`, body };
+}
+
 export const CONTEXT = {
+  asym: 'Tycker att ansiktets sidor är olika',
   grow: 'Jag växer fortfarande',
   bite: 'Besvär med bettet',
   tmj: 'Ont eller knäppningar i käken',
@@ -213,25 +294,34 @@ export const CONTEXT = {
 };
 
 // Frågor utifrån mätningen och det användaren själv kryssat i. Viktigast först.
-export function questions(a, ctx) {
-  const { v, cmp } = a, q = [];
-  const add = (id, text) => q.push({ id, text });
-  if (a.postureMatters) add('posture', `På mitt foto lutade huvudet ${plain(a.pitch)}° ${a.pitch > 0 ? 'bakåt' : 'framåt'}. Kan jag ha vant mig vid den hållningen på grund av käkarna eller andningen?`);
-  if (a.vector === 'negative') add('vector', 'Fotot antyder att mellanansiktet kan ligga långt bak. Behöver överkäken bedömas för sig, och hur görs det?');
-  if (a.eye?.kind === 'posture') add('sclera', 'Ögonvitan under iris syns bara när jag lutar huvudet nedåt. Hur skiljer ni på hållning och mellanansiktets form när ni bedömer mig?');
-  if (a.eye?.kind === 'persists') add('sclera', a.vector === 'negative' ? 'Ögonvita syns under iris även med rak skalle. Kan det hänga ihop med att mellanansiktet ligger långt bak, eller bör en ögonläkare titta på det?' : 'Ögonvita syns under iris även med rak skalle. Vad kan det bero på, och bör en ögonläkare titta på det?');
-  if (cmp.tvlPog === 'low') add('chin', 'Hakan hamnar längre bak än riktvärdet. Beror det på underkäkens längd, på hakan i sig eller på att käken är roterad bakåt?');
-  if (cmp.tvlPog === 'high') add('chin', 'Hakan hamnar längre fram än riktvärdet. Beror det på underkäken, eller på att överkäken ligger långt bak?');
-  if (cmp.tvlLs === 'high' || cmp.tvlLi === 'high') add('lips', 'Läpparna ligger långt fram. Hur mycket beror på tändernas lutning, och vad händer med läpparna om tänderna flyttas?');
-  else if (cmp.tvlLs === 'low') add('lips', 'Överläppen ligger långt bak. Kan en behandling som drar in framtänderna minska läppstödet ytterligare?');
-  if (cmp.nla === 'low' || cmp.nla === 'high') add('nla', `Nasolabialvinkeln är cirka ${plain(v.nla)}°. Är det näsan eller överläppen som ger den vinkeln?`);
-  if (a.eBiasNose || a.eBiasNoseSmall) add('eline', 'E-line påverkas av näsans storlek. Vilken analys använder ni för läpparna i mitt fall?');
+// list: [{ side, a }] för de sidor som har en bild. diffs: från diffSides(), eller tomt.
+// scan: { asym } om det finns en 3D-skanning.
+export function questions(list, ctx, diffs = [], scan = null) {
+  const q = [], add = (id, text) => q.push({ id, text });
+  // En fråga per ämne. Gäller den bara ena sidan står det efteråt.
+  const each = (id, fn) => {
+    const hits = list.map((s) => ({ side: s.side, text: fn(s.a, s.a.v, s.a.cmp) })).filter((h) => h.text);
+    if (hits.length) add(id, hits[0].text + (hits.length < list.length ? ` (Gäller ${SIDE[hits[0].side].low} sida.)` : ''));
+  };
+  each('posture', (a) => a.postureMatters && `På mitt foto lutade huvudet ${plain(a.pitch)}° ${a.pitch > 0 ? 'bakåt' : 'framåt'}. Kan jag ha vant mig vid den hållningen på grund av käkarna eller andningen?`);
+  const uneven = diffs.some((d) => d.clear);
+  if (ctx.asym || uneven || scan?.asym) add('asym', `${ctx.asym ? 'Jag tycker att ansiktets sidor är olika.' : scan?.asym ? 'I min 3D-skanning skiljer sig höger och vänster sida åt.' : 'Måtten skiljer sig mellan höger och vänster sida på mina foton.'} Kan ni mäta asymmetrin framifrån och på röntgen, och påverkar den vilken behandling som passar?`);
+  each('vector', (a) => a.vector === 'negative' && 'Fotot antyder att mellanansiktet kan ligga långt bak. Behöver överkäken bedömas för sig, och hur görs det?');
+  each('sclera', (a) => (a.eye?.kind === 'posture' ? 'Ögonvitan under iris syns bara när jag lutar huvudet nedåt. Hur skiljer ni på hållning och mellanansiktets form när ni bedömer mig?'
+    : a.eye?.kind !== 'persists' ? '' : a.vector === 'negative' ? 'Ögonvita syns under iris även med rak skalle. Kan det hänga ihop med att mellanansiktet ligger långt bak, eller bör en ögonläkare titta på det?' : 'Ögonvita syns under iris även med rak skalle. Vad kan det bero på, och bör en ögonläkare titta på det?'));
+  each('chin', (a, v, cmp) => (cmp.tvlPog === 'low' ? 'Hakan hamnar längre bak än riktvärdet. Beror det på underkäkens längd, på hakan i sig eller på att käken är roterad bakåt?'
+    : cmp.tvlPog === 'high' ? 'Hakan hamnar längre fram än riktvärdet. Beror det på underkäken, eller på att överkäken ligger långt bak?' : ''));
+  each('lips', (a, v, cmp) => (cmp.tvlLs === 'high' || cmp.tvlLi === 'high' ? 'Läpparna ligger långt fram. Hur mycket beror på tändernas lutning, och vad händer med läpparna om tänderna flyttas?'
+    : cmp.tvlLs === 'low' ? 'Överläppen ligger långt bak. Kan en behandling som drar in framtänderna minska läppstödet ytterligare?' : ''));
+  each('nla', (a, v, cmp) => (cmp.nla === 'low' || cmp.nla === 'high') && `Nasolabialvinkeln är cirka ${plain(v.nla)}°. Är det näsan eller överläppen som ger den vinkeln?`);
+  each('eline', (a) => (a.eBiasNose || a.eBiasNoseSmall) && 'E-line påverkas av näsans storlek. Vilken analys använder ni för läpparna i mitt fall?');
   if (ctx.bite) add('bite', 'Hur hänger mina besvär med bettet ihop med profilen? Går det att behandla det ena utan det andra?');
   if (ctx.tmj) add('tmj', 'Jag har besvär från käklederna. Hur påverkar det vilka behandlingar som passar?');
   if (ctx.breath) add('breath', 'Jag andas med munnen eller sover dåligt. Bör det utredas innan ni planerar något för käkarna?');
   if (ctx.grow) add('grow', 'Jag växer fortfarande. Hur påverkar det när en behandling är lämplig, och kan profilen ändras av sig själv?');
   if (ctx.prev) add('prev', 'Jag har haft tandställning. Har den påverkat läpparnas läge, och vad går att göra nu?');
   if (ctx.worry) add('worry', 'Utseendet tar mycket av min tid och energi. Vad kan en behandling rimligen ändra, och vilket stöd finns vid sidan av?');
+  if (scan) add('scan', 'Planerar ni i 3D? Kan min skanning vara till hjälp, eller gör ni en egen?');
   add('nhp', 'Hur ser min profil ut när ni mäter i naturlig huvudhållning och med röntgen, jämfört med det här kortet?');
   add('options', 'Vilka alternativ finns, inklusive att inte göra något, och vilka är riskerna med varje?');
   return q;
