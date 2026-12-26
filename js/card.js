@@ -1,7 +1,7 @@
 // Konsultationskortet. Layouten skrivs en gång och ritas antingen till PDF eller PNG.
-import { explain, posture, scleraText, sidesText, changesText, GROUPS, SOURCES, SLIDERS, FULL, CHANGE_KEYS, SIDES_NOTE } from './text.js';
+import { explain, posture, scleraText, sidesText, changesText, GROUPS, SOURCES, SLIDERS, FULL, CHANGE_KEYS, SIDES_NOTE, ASYM3, asymText } from './text.js';
 import { COLORS, fmt, plain } from './overlay.js';
-import { ASSUMED_FACE_MM } from './geometry.js';
+import { ASSUMED_FACE_MM, REF } from './geometry.js';
 import { SIDE } from './sides.js';
 
 const INK = '#2b0f14', SOFT = '#6d555a', RULE = '#e3d3d0';
@@ -39,21 +39,26 @@ export { refText };
 // c: { sides, diffs, changed, date, questions: [text], notes }
 // sides: en eller två { side, a, amt, after, photo, before, changed }, där after är måtten efter reglagen
 // och bilderna är canvas med proportionerna i PHOTO (en sida) eller PAIR.
+// scan: { before, after, map, rows, asym, changes, scaled } från 3D-läget, eller null. Minst ett av sides och scan finns.
 export const PHOTO = { w: 286, h: 330 };
 export const PAIR = { w: 254, h: 226 };
+// Bilderna av 3D-skanningen, tre i bredd.
+export const SHOT = { w: 168, h: 196 };
+export const asymCell = (r) => (r.key === 'chin' ? (Math.round(r.value) ? `${plain(r.value)} ± ${r.err} mm åt ${r.value > 0 ? 'vänster' : 'höger'}` : `0 ± ${r.err} mm`)
+  : Math.round(r.value) ? `${plain(r.value)} ± ${r.err} mm mer på ${r.value > 0 ? 'höger' : 'vänster'} sida` : `0 ± ${r.err} mm`);
 const M = 36;
 
 export function layoutCard(d, c) {
-  const R = d.width - M, W = R - M, pair = c.sides.length > 1, first = c.sides[0].a;
+  const R = d.width - M, W = R - M, pair = c.sides.length > 1, only3 = !c.sides.length, first = c.sides[0]?.a;
   const right = (t, x, y, size, o) => d.text(t, x - d.measure(t, size, o?.bold), y, size, o);
   const head = (title) => { d.text(title, M, 50, 19, { bold: true, color: INK }); right(c.date, R, 50, 9.5, { color: SOFT }); };
 
   head('Sidoprofil inför konsultation');
-  d.text(`Egen mätning på ${pair ? 'två foton, ett från varje sida' : 'ett foto'}. Ett underlag för samtal, inte en diagnos eller behandlingsplan.`, M, 66, 9.5, { color: SOFT });
+  d.text(`Egen mätning på ${only3 ? 'en 3D-skanning' : pair ? 'två foton, ett från varje sida' : 'ett foto'}. Ett underlag för samtal, inte en diagnos eller behandlingsplan.`, M, 66, 9.5, { color: SOFT });
 
-  const scale = first.scaleKnown ? 'Skala: egen mätning näsrot–haktipp.' : `Skala: schablon, ${ASSUMED_FACE_MM} mm näsrot–haktipp. Kan slå fel med cirka 10 %.`;
+  const scale = first?.scaleKnown ? 'Skala: egen mätning näsrot–haktipp.' : `Skala: schablon, ${ASSUMED_FACE_MM} mm näsrot–haktipp. Kan slå fel med cirka 10 %.`;
   const units = `mm räknas vågrätt från linjen, + är framåt. ${scale}`;
-  let y = pair ? pairTop() : singleTop();
+  let y = only3 ? scanTop(88) : pair ? pairTop() : singleTop();
 
   function singleTop() {
     const top = 80, x = M + PHOTO.w + 18, w = R - x;
@@ -112,6 +117,32 @@ export function layoutCard(d, c) {
     return ry + 6;
   }
 
+  // Bilder och mått från 3D-skanningen.
+  function shots(list, top, title) {
+    d.text(title, M, top, 10.5, { bold: true, color: INK });
+    list.forEach((img, i) => d.image(img, M + i * ((W - SHOT.w) / 2), top + 6, SHOT.w, SHOT.h));
+    return top + SHOT.h + 22;
+  }
+  function scanTop(top) {
+    const q = c.scan; let ry = shots(q.before, top, 'Skanningen: snett från höger, framifrån och snett från vänster');
+    const x = M + 128, mh = 128 * (SHOT.h / SHOT.w), t = asymText(q.asym);
+    d.image(q.map, M, ry - 2, 128 - 14, mh * (114 / 128));
+    let ty = ry + 7; d.text('Höger mot vänster', x, ty, 10.5, { bold: true, color: INK }); ty += 6;
+    for (const r of q.asym) { d.line(x, ty, R, ty, RULE); ty += 12.5; d.text(ASYM3[r.key].name, x, ty, 9.5, { color: INK }); right(asymCell(r), R, ty, 9.5, { bold: r.clear, color: r.clear ? INK : SOFT }); ty += 4.5; }
+    d.line(x, ty, R, ty, RULE); ty += 12;
+    for (const l of wrap(d, `${t.body} På kartan sticker orange ut mer än den andra sidan och blått mindre. Fetstil: större än osäkerheten.`, R - x, 8)) { d.text(l, x, ty, 8, { color: SOFT }); ty += 10; }
+    ry = Math.max(ty, ry + mh * (114 / 128)) + 10;
+    for (const [s, at] of [['Mått', M], ['Värde', R - 90], ['Riktvärde', R]]) (at === M ? d.text(s, M, ry, 8, { color: SOFT }) : right(s, at, ry, 8, { color: SOFT })); ry += 5;
+    for (const r of q.rows.filter((o) => o.key !== 'chin')) {
+      d.line(M, ry, R, ry, RULE); ry += 11.5; d.text(r.name, M, ry, 9.5, { color: INK });
+      right(r.from.replace(' mm', ` ${plusMinus(r.err)} mm`), R - 90, ry, 9.5, { bold: true, color: INK });
+      right(REF[r.key] ? refText({ ref: REF[r.key], unit: ' mm' }) : '–', R, ry, 9, { color: SOFT }); ry += 4;
+    }
+    d.line(M, ry, R, ry, RULE); ry += 11;
+    d.text(`mm räknas vågrätt från linjen, + är framåt. ${q.scaled ? 'Filens skala var orimlig och är omräknad, så måtten kan slå fel med cirka 10 %.' : 'Skalan kommer från skanningen.'}`, M, ry, 8, { color: SOFT });
+    return ry + 14;
+  }
+
   // Fotnot nederst, resten får utrymmet däremellan
   const footer = (texts) => {
     const lines = texts.flatMap((s) => wrap(d, s, W, 7)), top = d.height - 26 - lines.length * 9;
@@ -121,7 +152,7 @@ export function layoutCard(d, c) {
   };
   let end = footer([
     'Alla mått utgår från linjen öra–ögonhåla (Frankfurtplanet). Den avviker från naturlig huvudhållning med flera grader mellan personer, så värdena ska bekräftas kliniskt.',
-    `Riktvärdena gäller vuxna och bygger på små, ensidiga urval. ${SOURCES.join(' ')}`,
+    `Riktvärdena gäller vuxna och bygger på små, ensidiga urval. ${only3 ? `${SOURCES[0]} ${SOURCES[2].split(' Orbital')[0]}` : SOURCES.join(' ')}`,
   ]);
 
   // Välj den största textstorlek som får plats. Räcker inte det fortsätter texten på nästa sida.
@@ -132,8 +163,7 @@ export function layoutCard(d, c) {
     const para = (t) => wrap(d, t, W, s).forEach((l) => o.push({ t: l, s, dy: lh, x: 0 }));
     const gap = () => o.push({ gap: s * 0.8 });
     if (pair) { title('Höger mot vänster'); para(`${sidesText(c.diffs)} ${SIDES_NOTE}`); gap(); }
-    title('Huvudhållning');
-    c.sides.forEach((q) => para(named(q, posture(q.a)))); gap();
+    if (!only3) { title('Huvudhållning'); c.sides.forEach((q) => para(named(q, posture(q.a)))); gap(); }
     const eyes = c.sides.map((q) => [q, scleraText(q.a.eye, q.a.vector)]).filter(([, t]) => t?.card);
     if (eyes.length) { title('Undervita och huvudlutning'); eyes.forEach(([q, t]) => para(named(q, `${t.lead} ${t.body}`))); gap(); }
     if (c.questions.length) {
@@ -155,34 +185,52 @@ export function layoutCard(d, c) {
     d.text(b.t, M + b.x, y - 3, b.s, { bold: b.bold, color: INK });
   }
 
-  if (!c.changed) return;
-
-  // Egen sida med ändringarna: original och ändrad bild för varje sida, och vad som är flyttat.
-  d.page(); head('Mina ändringar på bilderna');
-  d.text('Egen visualisering. Bilden är flyttad i sidled och visar inte hur en behandling skulle bli.', M, 66, 9.5, { color: SOFT });
-  y = 88;
-  const tile = (img, label, x, top) => { d.text(label, x, top, 10.5, { bold: true, color: INK }); d.image(img, x, top + 6, PAIR.w, PAIR.h); };
-  if (pair) {
-    c.sides.forEach((s, i) => {
-      const x = i ? R - PAIR.w : M, name = `${SIDE[s.side].name} sida`;
-      tile(s.before, `${name}, original`, x, y); tile(s.changed, `${name}, med ändringar`, x, y + PAIR.h + 24);
-    });
-    y += 2 * (PAIR.h + 24) + 2;
-  } else { tile(c.sides[0].before, 'Original', M, y); tile(c.sides[0].changed, 'Med ändringar', R - PAIR.w, y); y += PAIR.h + 26; }
-
-  const cols = pair ? [M + 390, R] : [R];
+  let cols = [R], heads = [];
   const row = (label, cells) => {
     d.line(M, y, R, y, RULE); y += 13;
     d.text(label, M, y, 10, { color: INK });
-    cells.forEach((t, i) => right(t, cols[i], y, 10, { bold: t !== SAME, color: t === SAME ? SOFT : INK })); y += 5;
+    cells.forEach((t, i) => right(t, cells.length === 1 ? R : cols[i], y, 10, { bold: t !== SAME, color: t === SAME ? SOFT : INK })); y += 5;
   };
-  const section = (title) => { y += 12; d.text(title, M, y, 11, { bold: true, color: INK }); if (pair) c.sides.forEach((s, i) => right(SIDE[s.side].name, cols[i], y, 9, { color: SOFT })); y += 6; };
-  section('Reglagen');
-  for (const k in SLIDERS) row(SLIDERS[k][0], c.sides.map((s) => amtText(s.amt[k])));
-  y += 6; section('Måtten före och efter');
-  for (const k of CHANGE_KEYS) row(FULL[k], c.sides.map((s) => stepText(k, s.a.v[k], s.after[k], 'till')));
-  d.line(M, y, R, y, RULE); y += 16;
-  if (!pair) return;
-  const t = changesText(c.sides);
-  for (const l of wrap(d, `${t.lead} ${t.body}`, W, 9.5)) { d.text(l, M, y, 9.5, { color: INK }); y += 13; }
+  const section = (title) => { y += 12; d.text(title, M, y, 11, { bold: true, color: INK }); heads.forEach((t, i) => right(t, cols[i], y, 9, { color: SOFT })); y += 6; };
+
+  if (c.changed) photoChanges();
+  if (c.scan && !only3) { d.page(); head('3D-skanning av huvudet'); scanTop(72); }
+  if (c.scan?.after) scanChanges();
+
+  function scanChanges() {
+    d.page(); head('Mina ändringar i 3D');
+    d.text('Egen visualisering. Hudytan är flyttad och visar inte hur en behandling skulle bli.', M, 66, 9.5, { color: SOFT });
+    y = shots(c.scan.before, 88, 'Original'); y = shots(c.scan.after, y, 'Med ändringar. Den blå linjen är originalets kontur') - 8;
+    const { pair: p3, mid } = c.scan.changes; cols = [M + 390, R];
+    if (p3.length) { heads = ['Höger', 'Vänster']; section('Kind och käkvinkel'); for (const [name, cells] of p3) row(name, cells); y += 6; }
+    heads = []; if (mid.length) { section('Käke, läpp och haka'); for (const [name, cells] of mid) row(name, cells); y += 6; }
+    const moved3 = c.scan.rows.filter((r) => r.changed);
+    if (moved3.length) { section('Måtten före och efter'); for (const r of moved3) row(r.name, [r.text]); }
+    d.line(M, y, R, y, RULE);
+  }
+
+  // Egen sida med ändringarna: original och ändrad bild för varje sida, och vad som är flyttat.
+  function photoChanges() {
+    d.page(); head('Mina ändringar på bilderna');
+    d.text('Egen visualisering. Bilden är flyttad i sidled och visar inte hur en behandling skulle bli.', M, 66, 9.5, { color: SOFT });
+    y = 88;
+    const tile = (img, label, x, top) => { d.text(label, x, top, 10.5, { bold: true, color: INK }); d.image(img, x, top + 6, PAIR.w, PAIR.h); };
+    if (pair) {
+      c.sides.forEach((s, i) => {
+        const x = i ? R - PAIR.w : M, name = `${SIDE[s.side].name} sida`;
+        tile(s.before, `${name}, original`, x, y); tile(s.changed, `${name}, med ändringar`, x, y + PAIR.h + 24);
+      });
+      y += 2 * (PAIR.h + 24) + 2;
+    } else { tile(c.sides[0].before, 'Original', M, y); tile(c.sides[0].changed, 'Med ändringar', R - PAIR.w, y); y += PAIR.h + 26; }
+
+    cols = pair ? [M + 390, R] : [R]; heads = pair ? c.sides.map((s) => SIDE[s.side].name) : [];
+    section('Reglagen');
+    for (const k in SLIDERS) row(SLIDERS[k][0], c.sides.map((s) => amtText(s.amt[k])));
+    y += 6; section('Måtten före och efter');
+    for (const k of CHANGE_KEYS) row(FULL[k], c.sides.map((s) => stepText(k, s.a.v[k], s.after[k], 'till')));
+    d.line(M, y, R, y, RULE); y += 16;
+    if (!pair) return;
+    const t = changesText(c.sides);
+    for (const l of wrap(d, `${t.lead} ${t.body}`, W, 9.5)) { d.text(l, M, y, 9.5, { color: INK }); y += 13; }
+  }
 }

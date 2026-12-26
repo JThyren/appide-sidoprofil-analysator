@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Sidoprofil</title>
-<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You add one photo of the right side and one of the left, level each to the skull, adjust ten landmarks, read reference lines and angles, try three limited sliders per side, compare both sides and save a consultation card as PDF. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
+<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You add one photo of the right side and one of the left, level each to the skull, adjust ten landmarks, read reference lines and angles, try three limited sliders per side, compare both sides and save a consultation card as PDF. Also opens 3D head scans (OBJ, GLB, PLY, STL) with movable light, contour lines, shape sliders and an asymmetry map. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
 <!--pwa-->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
@@ -32,6 +32,14 @@
     <button id="undo" type="button" hidden>Ångra</button>
     <button id="compare" type="button" hidden>Håll för original</button>
     </div>
+    <div id="pane3">
+      <canvas id="solid"></canvas>
+      <canvas id="over" tabindex="0" role="img" aria-label="3D-modell av huvudet. Dra för att vrida, nyp för att zooma, eller använd piltangenterna och plus och minus."></canvas>
+      <button id="undo3" type="button" hidden>Ångra</button>
+      <button id="compare3" type="button" hidden>Håll för original</button>
+      <div id="light" role="slider" tabindex="0" aria-label="Ljusets riktning" aria-valuemin="-180" aria-valuemax="180" hidden><i></i><span aria-hidden="true">Ljus</span></div>
+    </div>
+    <div id="views" role="group" aria-label="Vy" hidden></div>
   </section>
 
   <div id="panel">
@@ -43,6 +51,7 @@
         <p>Se hur näsa, läppar och haka förhåller sig till de linjer som tandreglerare och käkkirurger använder, på både höger och vänster sida. Ta med mått och frågor på ett kort.</p>
         <div class="act">
           <button class="main" id="go-photo" type="button">Börja med två foton</button>
+          <button id="go-scan" type="button">Öppna en 3D-skanning</button>
           <button id="go-demo" type="button">Prova med exempelbilder</button>
         </div>
         <p class="fine">Bilderna stannar på din enhet och försvinner när du stänger sidan. Appen ställer ingen diagnos, sätter inga betyg och förutsäger inget operationsresultat.</p>
@@ -73,7 +82,84 @@
       <div class="act">
         <button class="main" id="use-camera" type="button">Fota båda sidorna</button>
         <button id="demo2" type="button">Använd exempelbilder</button>
-        <button id="restart" type="button" hidden>Börja om från början</button>
+        <button id="restart" type="button" hidden>Börja om med nya foton</button>
+      </div>
+      <div class="box">
+        <h3>Har du en 3D-skanning av huvudet?</h3>
+        <p>Med den ser du kindben, käkvinklar och sneda käkar, som inte syns på en sidobild.</p>
+        <button id="photo-scan" type="button">Öppna en 3D-skanning</button>
+      </div>
+    </section>
+
+    <section data-for="scan">
+      <h2>Öppna en 3D-skanning</h2>
+      <p>Skanna huvudet med en annan app och spara filen. Här vrider du på det, flyttar ljuset och ser hur konturerna ändras, även mitt i ansiktet.</p>
+      <p id="scan-msg" class="note" role="status" hidden></p>
+      <div class="act">
+        <label class="btn main">Välj filer<input id="scan-file" type="file" multiple></label>
+        <button id="scan-demo" type="button">Prova med ett exempelhuvud</button>
+      </div>
+      <p id="scan-busy" class="big" role="status" hidden>Öppnar skanningen …</p>
+      <p id="scan-kept" hidden></p>
+      <div class="box">
+        <h3>Filer som fungerar</h3>
+        <p>OBJ, GLB, PLY och STL, eller en zip med någon av dem. Består skanningen av flera filer, till exempel .obj, .mtl och en bild, väljer du alla på en gång. STL saknar alltid färg.</p>
+        <p>USDZ går inte att öppna här. Välj ett annat format när du exporterar.</p>
+      </div>
+      <h3>Så blir skanningen bra</h3>
+      <ol class="tips">
+        <li><b>Få med hela ansiktet från öra till öra, och undersidan av hakan.</b> Öronen behövs för att räta upp huvudet.</li>
+        <li><b>Dra undan håret och ta av glasögon.</b> Hår blir ofta en klump som döljer öron, panna och käke.</li>
+        <li><b>Sitt stilla och låt någon annan gå runt dig,</b> i jämnt ljus utan skarpa skuggor.</li>
+        <li><b>Titta rakt fram, bit ihop lätt och slappna av i läpparna.</b></li>
+        <li><b>Exportera med färg och i verklig storlek,</b> om appen låter dig välja.</li>
+      </ol>
+      <p class="fine">Filen stannar på din enhet och försvinner när du stänger sidan. Ögonen blir ofta ojämna i en skanning, så avståndet mellan kind och hornhinna blir säkrare från en sidobild.</p>
+      <div class="act"><button id="scan-photo" type="button">Använd foton i stället</button></div>
+    </section>
+
+    <section data-for="turn">
+      <h2>Rikta in ansiktet</h2>
+      <div><p id="turn-lead" class="big" role="status"></p><p id="turn-body"></p></div>
+      <div id="turns" class="turns" role="group" aria-label="Vrid 90 grader">
+        <button type="button" data-turn="0,1,0,-90">Vrid åt vänster</button><button type="button" data-turn="0,1,0,90">Vrid åt höger</button>
+        <button type="button" data-turn="1,0,0,-90">Tippa bakåt</button><button type="button" data-turn="1,0,0,90">Tippa framåt</button>
+      </div>
+      <p id="turn-file" class="fine"></p>
+    </section>
+
+    <section data-for="marks">
+      <h2>Kontrollera punkterna</h2>
+      <p id="marks-lead" role="status"></p>
+      <p class="help"><b id="mark-name"></b><br><span id="mark-help"></span></p>
+      <div class="act"><button id="mark-next" type="button">Nästa punkt</button><div class="nudge" data-nudge></div></div>
+      <div id="mark-pairs" class="picks two"></div>
+      <div id="mark-mid" class="picks"></div>
+      <p class="fine">Tryck på huvudet där punkten ska sitta, eller dra i den. Dra bredvid punkten för att vrida huvudet. Höger och vänster är dina egna sidor.</p>
+    </section>
+
+    <section data-for="form">
+      <h2 class="vh">Huvudet i 3D</h2>
+      <div class="seg" role="group" aria-label="Visa"><button type="button" id="tab-edit">Ändra formen</button><button type="button" id="tab-asym">Asymmetri</button></div>
+      <p id="form-note" class="note" hidden></p>
+      <div id="edit3" class="stack">
+        <div id="modes" class="seg" role="group" aria-label="Yta"></div>
+        <p id="contour-help" class="fine">Varje linje är 2 mm djup, som höjdkurvor på en karta. Täta linjer betyder brant yta, glesa linjer platt.</p>
+        <h3>Kind och käkvinkel</h3>
+        <div class="seg" role="group" aria-label="Sida"><button type="button" id="side-R">Höger</button><button type="button" id="side-both">Båda</button><button type="button" id="side-L">Vänster</button></div>
+        <div id="pair3" class="slides"></div>
+        <h3>Käke, läpp och haka</h3>
+        <div id="mid3" class="slides"></div>
+        <div class="act"><button id="reset3" type="button">Nollställ</button></div>
+        <h3>Måtten före och efter</h3>
+        <dl id="delta3" class="delta"></dl>
+        <p class="fine">Reglagen flyttar hudytan och visar geometri, inte hur en behandling skulle bli. Panna, ögon och öron är låsta. Dra i den runda ljusplattan för att flytta ljuset, så framträder konturerna av skuggorna.</p>
+      </div>
+      <div id="asym3" class="stack">
+        <div><p id="asym-lead" class="big"></p><p id="asym-body"></p></div>
+        <div class="legend" role="img" aria-label="Färgskala. Blått ligger innanför den andra sidan, grått är lika, orange sticker ut mer. Full färg vid 5 mm."><i></i><span>5 mm innanför</span><span>Lika</span><span>5 mm utanför</span></div>
+        <div id="asym-table"></div>
+        <p class="fine">Färgen visar hur varje ställe ligger jämfört med samma ställe på andra sidan. Höger och vänster är dina egna sidor, så framifrån syns din högra sida till vänster. Hår och kläder blir ofta färgade utan att det betyder något.</p>
       </div>
     </section>
 
@@ -150,9 +236,9 @@
     <section data-for="morph">
       <h2>Testa tre förändringar</h2>
       <p>Varje sida har egna reglage. Allt ovanför näsbasen är låst. Reglagen flyttar bilden i sidled och visar geometri, inte hur en behandling skulle bli.</p>
-      <div id="sliders"></div>
+      <div id="sliders" class="slides"></div>
       <div class="act"><button id="reset" type="button">Nollställ</button><button id="copy" type="button"></button></div>
-      <dl id="delta"></dl>
+      <dl id="delta" class="delta"></dl>
       <p class="fine">Mjukdelar följer sällan tänder och ben fullt ut, och en operation flyttar oftast käken även i höjdled. Be läkaren visa en riktig planering.</p>
     </section>
 
@@ -177,7 +263,7 @@
           <fieldset id="qs"><legend>Frågor på kortet</legend></fieldset>
           <label for="notes">Egna anteckningar</label>
           <textarea id="notes" rows="3" maxlength="600" placeholder="Till exempel vad du själv störs av, eller tidigare behandlingar"></textarea>
-          <label class="tick" id="morph-tick"><input type="checkbox" id="with-morph"><span>Ta med en sida med dina ändringar</span></label>
+          <label class="tick" id="morph-tick"><input type="checkbox" id="with-morph"><span>Ta med dina ändringar</span></label>
         </div>
         <div class="out">
           <div class="act">

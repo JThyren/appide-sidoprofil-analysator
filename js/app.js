@@ -1,4 +1,5 @@
 // Flödet: start → foto → vågrät → punkter → analys → testa → jämför → kort.
+// En 3D-skanning har ett eget flöde: skanning → rikta in → punkter → 3D → kort (scan.js).
 // S är det som gäller personen, P den sida (höger eller vänster) som visas just nu.
 import {
   apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, faceLengthPx,
@@ -18,6 +19,8 @@ import { demoPhoto, drawHead, DEMO_TRUTH } from './demo.js';
 import { cameraPossible, openCamera } from './camera.js';
 import { layoutCard, valueText, refText, diffText, oneText, stepText, amtText, SAME, PHOTO, PAIR } from './card.js';
 import { pdfDoc, canvasDoc } from './pdf.js';
+import { createScan, isScan, SCAN_STEPS } from './scan.js';
+import { can3D } from './view3d.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -38,6 +41,7 @@ const freshSide = () => ({
 const fresh = () => ({
   sides: { right: null, left: null }, side: 'right', demo: false,
   group: 'bl', raw: false, before: false, faceMm: null, ctx: {}, off: new Set(), notes: '', withMorph: true,
+  scan: null, mode: 'photo',
 });
 let S = fresh(), P = null, step = 'start';
 
@@ -59,9 +63,12 @@ function restart() {
   $('face-mm').value = ''; $('notes').value = ''; $('with-morph').checked = true;
 }
 
+// Skanningen ligger kvar när fotona börjar om.
+function clearPhotos() { const scan = S.scan; restart(); S.scan = scan; }
+
 // Lägger in eller byter bilden för en sida. Den andra sidan påverkas inte.
 function addPhoto(side, canvas, extra = {}) {
-  if (S.demo && !extra.demo) restart();
+  if (S.demo && !extra.demo) clearPhotos();
   const { width: w, height: h } = canvas, at = (k) => ({ x: w * (0.5 + SIDE[side].dir * k), y: h * 0.46 });
   S.sides[side] = Object.assign(freshSide(), { src: canvas, calib: { por: at(-0.08), or: at(0.12) } }, extra);
   use(side);
@@ -94,7 +101,7 @@ async function shoot(sides) {
 }
 
 function loadDemo() {
-  restart(); S.demo = true;
+  clearPhotos(); S.demo = true;
   for (const [side, o] of [['left', { tilt: 4, jaw: -2, cheek: -5 }], ['right', {}]]) {
     const d = demoPhoto({ dir: SIDE[side].dir, ...o });
     addPhoto(side, d.canvas, { demo: d, calib: { por: d.por, or: d.or }, set: { por: true, or: true }, levelKnown: true });
@@ -189,6 +196,7 @@ const stage = new Stage($('stage'), {
   moved(v) { $('refit').hidden = !v; },
 });
 function nudge(dx, dy) {
+  if (step === 'marks') { scan.nudge(dx, dy); return; }
   const id = step === 'sclera' ? P.eye.sel : step === 'level' ? P.sel : P.psel, q = scene.points.find((p) => p.id === id), s = 0.75 / stage.view[0];
   if (!q) return;
   snapshot(); placePoint(id, { x: q.p.x + dx * s, y: q.p.y + dy * s }); render();
@@ -260,6 +268,8 @@ const drawGhost = (q, pen, view) => { if (q.morph.ghost && moved(q.amt)) pen.lin
 let holding = false, frameReq = 0;
 function render(light = false) {
   if (step === 'photo') { panelPhoto(); drawNext(); return; }
+  if (isScan(step)) { scan.render(step); panelScan(); drawNext(); return; }
+  if (step === 'card') { panelCard(); drawNext(); return; }
   if (!P) return;
   if (light) { if (!frameReq) frameReq = requestAnimationFrame(() => { frameReq = 0; render(); }); return; }
   $('undo').hidden = !P.undo.length || !(['level', 'points', 'sclera'].includes(step));
@@ -267,9 +277,22 @@ function render(light = false) {
   document.body.toggleAttribute('data-noimg', step === 'sclera' && !P.eye.src[P.eye.shot]);
   drawToggle();
   if (['level', 'points', 'analysis', 'morph'].includes(step) || (step === 'sclera' && P.eye.src[P.eye.shot])) { scene = buildScene(); stage.set(scene); }
-  ({ level: panelLevel, points: panelPoints, analysis: panelAnalysis, morph: panelMorph, both: panelBoth, card: panelCard, sclera: panelSclera })[step]?.();
+  ({ level: panelLevel, points: panelPoints, analysis: panelAnalysis, morph: panelMorph, both: panelBoth, sclera: panelSclera })[step]?.();
   drawNext();
 }
+
+// ---------- 3D ----------
+
+const scan = createScan({ get: () => S.scan, set: (v) => { S.scan = v; scanPart = null; }, step: () => step, go: (to) => go(to), render: () => { render(); drawSteps(); }, faceMm: () => S.faceMm });
+let scanPart = null;
+function panelScan() {
+  if (step !== 'scan') return;
+  $('scan-kept').hidden = !S.scan; if (S.scan) $('scan-kept').textContent = `${S.scan.demo ? 'Exempelhuvudet' : S.scan.name} är öppet. Väljer du en ny fil byts det ut.`;
+}
+// Ett påhittat exempel ska inte hamna på samma kort som egna bilder.
+const alike = () => !have().length || !scan.ready() || S.demo === S.scan.demo;
+const onCard = () => ({ photos: have().length > 0 && have().every((k) => calibrated(S.sides[k])) && (S.mode === 'photo' || alike()), scan: scan.ready() && (S.mode === 'scan' || alike()) });
+async function loadScanPart() { const p = await scan.cardPart(S.withMorph); if (step === 'card') { scanPart = p; panelCard(); } }
 
 // ---------- Höger och vänster sida ----------
 
@@ -495,15 +518,15 @@ function photoTile(size, scale, src, m, rect, overlay, under) {
 }
 
 function cardData() {
-  const pair = have().length > 1, size = pair ? PAIR : PHOTO, changed = S.withMorph && have().some((s) => moved(S.sides[s].amt));
-  const sides = have().map((side) => {
+  const on = onCard(), use = on.photos ? have() : [], pair = use.length > 1, part = on.scan ? scanPart : null, size = pair ? PAIR : PHOTO, changed = S.withMorph && use.some((s) => moved(S.sides[s].amt));
+  const sides = use.map((side) => {
     const q = S.sides[side], f = frame(false, q), p = mapPts(f.m, q.pts), a = result(q);
     const photo = photoTile(size, 3.2, q.src, f.m, faceRect(p, f), (g, view) => drawLines(g, view, p, a, visible(a, Object.keys(GROUPS)), { k: pair ? 1.9 : 2.3, values: false }));
     return { side, a, photo, amt: q.amt, ...(changed && { after: morphed(q, a), before: tile(q, PAIR, 3.2, false), changed: tile(q, PAIR, 3.2, true) }) };
   });
   const diffs = pair ? diffSides(sides[0].a, sides[1].a, Object.keys(sides[0].a.v).filter((k) => !['nose', 'fold'].includes(k))) : [];
-  const qs = questions(sides, S.ctx, diffs);
-  return { sides, diffs, changed, notes: S.notes, qs, questions: qs.filter((q) => !S.off.has(q.id)).map((q) => q.text), date: new Date().toLocaleDateString('sv-SE') + (S.demo ? ' (exempelbild)' : '') };
+  const qs = questions(sides, S.ctx, diffs, on.scan ? { asym: scan.asymClear() } : null);
+  return { sides, diffs, changed, scan: part, notes: S.notes, qs, questions: qs.filter((q) => !S.off.has(q.id)).map((q) => q.text), date: new Date().toLocaleDateString('sv-SE') + ((use.length ? S.demo : S.scan?.demo) ? ' (exempel)' : '') };
 }
 
 const tick = (text, checked, onchange, id) => { const i = el('input', { type: 'checkbox', checked, onchange, id }); return el('label', { className: 'tick' }, i, el('span', { textContent: text })); };
@@ -513,17 +536,19 @@ function panelCard() {
   const fill = (id, nodes) => { const f = $(id), at = document.activeElement?.id; f.replaceChildren(f.querySelector('legend'), ...nodes); if (at && f.querySelector(`#${at}`)) $(at).focus(); };
   fill('ctx', Object.entries(CONTEXT).map(([k, t]) => tick(t, !!S.ctx[k], (e) => { S.ctx[k] = e.target.checked; render(); }, `ctx-${k}`)));
   fill('qs', c.qs.map((q) => tick(q.text, !S.off.has(q.id), (e) => { e.target.checked ? S.off.delete(q.id) : S.off.add(q.id); drawSheet(); }, `q-${q.id}`)));
-  $('morph-tick').hidden = !have().some((s) => moved(S.sides[s].amt));
+  const on = onCard(); $('morph-tick').hidden = !((on.photos && have().some((s) => moved(S.sides[s].amt))) || (on.scan && scan.changed()));
   drawSheet(c);
 }
 function drawSheet(c = cardData()) {
+  if (!c.sides.length && !c.scan) return; // skanningens bilder är på väg
   const d = canvasDoc(2.2), s = $('sheet'); layoutCard(d, c);
   const all = d.canvas; s.width = all.width; s.height = all.height; s.getContext('2d').drawImage(all, 0, 0);
   say('save-msg');
 }
 
 async function save(kind) {
-  const c = cardData(), stamp = new Date().toLocaleDateString('sv-SE'), name = `sidoprofil-${stamp}.${kind}`;
+  const c = cardData(); if (!c.sides.length && !c.scan) return;
+  const stamp = new Date().toLocaleDateString('sv-SE'), name = `sidoprofil-${stamp}.${kind}`;
   let blob;
   if (kind === 'pdf') { const d = pdfDoc(); layoutCard(d, c); blob = d.blob('Sidoprofil inför konsultation'); }
   else { const d = canvasDoc(3); layoutCard(d, c); blob = await new Promise((r) => d.canvas.toBlob(r, 'image/png')); }
@@ -546,12 +571,14 @@ async function save(kind) {
 
 // ---------- Navigering ----------
 
+const steps = () => (S.mode === 'scan' ? SCAN_STEPS : STEPS);
 const calibrated = (q) => q.set.por && q.set.or && Math.abs(q.calib.or.x - q.calib.por.x) >= 25;
-const reachable = (s) => s === 'photo' || (have().length > 0 && (s === 'level' || have().every((k) => calibrated(S.sides[k]))));
+const reachable = (s) => (s === 'photo' || s === 'scan' ? true : s === 'turn' ? !!S.scan : isScan(s) || (s === 'card' && S.mode === 'scan') ? scan.ready() : reachPhoto(s));
+const reachPhoto = (s) => have().length > 0 && (s === 'level' || have().every((k) => calibrated(S.sides[k])));
 // Sidan som återstår i ett steg där båda ska gås igenom.
 const pending = (st, not) => have().find((s) => s !== not && (st === 'level' ? !calibrated(S.sides[s]) : ['points', 'morph'].includes(st) && !S.sides[s].seen.has(st)));
 function drawSteps() {
-  $('steps').replaceChildren(...STEPS.map(([id, name]) => {
+  $('steps').replaceChildren(...steps().map(([id, name]) => {
     const b = el('button', { type: 'button', textContent: name, disabled: !reachable(id), onclick: () => go(id) });
     if (id === (step === 'sclera' ? 'analysis' : step)) b.setAttribute('aria-current', 'step');
     return el('li', {}, b);
@@ -563,14 +590,17 @@ function drawNext() {
   const wait = pending(step, S.side), n = have().length;
   $('next').textContent = wait ? `Vidare till ${SIDE[wait].low} sida` : {
     photo: n === 1 ? 'Fortsätt med en sida' : 'Vidare', level: n > 1 ? 'Räta upp bilderna' : 'Räta upp bilden', analysis: 'Testa förändringar',
-    morph: n > 1 ? 'Jämför sidorna' : 'Visa sammanställning', both: 'Gör ett kort', card: 'Byt bilder', sclera: 'Klar',
+    morph: n > 1 ? 'Jämför sidorna' : 'Visa sammanställning', both: 'Gör ett kort', card: S.mode === 'scan' ? 'Öppna en ny skanning' : 'Byt bilder', sclera: 'Klar',
+    turn: 'Vidare till punkterna', marks: 'Visa i 3D', form: 'Gör ett kort',
   }[step] || 'Vidare';
-  $('next').disabled = step === 'photo' ? !n : step === 'level' ? !calibrated(P) : false;
+  $('next').disabled = step === 'photo' ? !n : step === 'scan' ? !S.scan : step === 'turn' ? !scan.ready() : step === 'level' ? !calibrated(P) : false;
 }
 
 function go(to, side = S.side) {
   const from = step;
   step = to; S.raw = false;
+  if (isScan(to)) S.mode = 'scan'; else if (to !== 'card' && to !== 'start') S.mode = 'photo';
+  if (!['turn', 'marks', 'form'].includes(to)) scan.leave();
   use(S.sides[side] ? side : have()[0] || 'right');
   document.body.dataset.step = to;
   $('panel').scrollTop = 0;
@@ -579,9 +609,10 @@ function go(to, side = S.side) {
 
 // Visar steget för den valda sidan.
 function enter(turn = false) {
+  if (step === 'card') { scanPart = null; if (onCard().scan) loadScanPart(); }
   if (P) {
     if (['points', 'analysis', 'sclera', 'morph'].includes(step)) findPoints();
-    if (['both', 'card'].includes(step)) have().forEach((s) => findPoints(S.sides[s]));
+    if (step === 'both' || (step === 'card' && onCard().photos)) have().forEach((s) => findPoints(S.sides[s]));
     turn ||= step === 'points' && !P.seen.has(step);
     P.seen.add(step);
   }
@@ -591,8 +622,8 @@ function enter(turn = false) {
 
 function next() {
   if (step === 'sclera') return go('analysis');
-  if (step === 'card') return showSlots();
-  const wait = pending(step, S.side), to = wait ? step : order[order.indexOf(step) + 1];
+  if (step === 'card') return S.mode === 'scan' ? go('scan') : showSlots();
+  const wait = pending(step, S.side), to = wait ? step : after(1);
   return go(to, wait || pending(to));
 }
 
@@ -645,7 +676,10 @@ for (const n of document.querySelectorAll('[data-nudge]')) {
 $('home').onclick = () => go('start');
 $('go-photo').onclick = () => go('photo');
 $('go-demo').onclick = $('demo2').onclick = loadDemo;
-$('restart').onclick = () => { restart(); go('photo'); };
+$('restart').onclick = () => { clearPhotos(); go('photo'); };
+$('go-scan').onclick = $('photo-scan').onclick = () => go('scan');
+$('scan-photo').onclick = () => go('photo');
+if (!can3D()) say('scan-msg', 'Webbläsaren kan inte visa 3D. Uppdatera den, eller prova en annan.');
 $('eye-camera').hidden = !camera;
 $('use-camera').onclick = () => shoot(SIDES.filter((s) => !S.sides[s]));
 $('eye-file').onchange = async (e) => {
@@ -681,10 +715,10 @@ for (const t of ['onpointerup', 'onpointerleave', 'onpointercancel', 'onblur', '
 $('compare').onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') hold(true)(); };
 $('compare').oncontextmenu = (e) => e.preventDefault();
 $('notes').oninput = (e) => { S.notes = e.target.value; clearTimeout(sheetTimer); sheetTimer = setTimeout(drawSheet, 250); };
-$('with-morph').onchange = (e) => { S.withMorph = e.target.checked; drawSheet(); };
+$('with-morph').onchange = (e) => { S.withMorph = e.target.checked; drawSheet(); if (onCard().scan) loadScanPart(); };
 $('save-pdf').onclick = () => save('pdf'); $('save-png').onclick = () => save('png');
-const order = ['start', ...STEPS.map((s) => s[0])];
-$('back').onclick = () => go(step === 'sclera' ? 'analysis' : order[Math.max(0, order.indexOf(step) - 1)]);
+const after = (d) => { const order = ['start', ...steps().map((q) => q[0])]; return order[Math.max(0, order.indexOf(step) + d)]; };
+$('back').onclick = () => go(step === 'sclera' ? 'analysis' : after(-1));
 $('next').onclick = next;
 // Två släppta bilder blir höger och vänster. En ensam hamnar på en tom plats, annars byts den sida som visas.
 async function dropFiles(files) {
@@ -692,7 +726,10 @@ async function dropFiles(files) {
   for (const [i, f] of files.entries()) await loadFile(f, to[i]);
 }
 addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', (e) => { e.preventDefault(); const files = [...(e.dataTransfer?.files || [])].filter((x) => x.type.startsWith('image/')).slice(0, 2); if (files.length) dropFiles(files); });
+addEventListener('drop', (e) => {
+  e.preventDefault(); const files = [...(e.dataTransfer?.files || [])], pics = files.filter((x) => x.type.startsWith('image/')).slice(0, 2);
+  if (files.some((f) => /\.(obj|glb|gltf|ply|stl|zip|usdz)$/i.test(f.name))) { go('scan'); scan.open(files); } else if (pics.length) dropFiles(pics);
+});
 
 const heroRo = new ResizeObserver(drawHero); heroRo.observe($('hero').parentElement);
 document.fonts?.ready.then(() => { drawHero(); render(); });
