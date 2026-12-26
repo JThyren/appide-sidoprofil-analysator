@@ -62,6 +62,9 @@ export const FULL = {
   blPog: 'Hakan mot Barcelona Line', tvlLs: 'Överläppen mot TVL', tvlLi: 'Underläppen mot TVL', tvlPog: 'Hakan mot TVL',
   eLi: 'Underläppen mot E-line', nla: 'Nasolabialvinkel', vector: 'Kinden mot hornhinnan',
 };
+// Linjer som går att lägga på medan reglagen dras, och måtten som hör till var och en.
+export const LINE_KEYS = { bl: ['blLs', 'blPog'], tvl: ['tvlLs', 'tvlLi', 'tvlPog'], eline: ['eLs', 'eLi'], nla: ['nla'] };
+export const lineLabel = (k) => ({ blLs: 'Överläppen mot Barcelona Line', eLs: 'Överläppen mot E-line' })[k] || FULL[k];
 export const DIFF_KEYS = ['blPog', 'tvlLs', 'tvlLi', 'tvlPog', 'nla', 'vector'];
 export const CHANGE_KEYS = ['blPog', 'tvlLs', 'eLi', 'nla'];
 

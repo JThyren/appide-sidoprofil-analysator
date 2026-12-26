@@ -2,7 +2,7 @@
 // En 3D-skanning har ett eget flöde: skanning → rikta in → punkter → 3D → kort (scan.js).
 // S är det som gäller personen, P den sida (höger eller vänster) som visas just nu.
 import {
-  apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, faceLengthPx,
+  apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, faceLengthPx, REF,
 } from './geometry.js';
 import { detect } from './detect.js';
 import { makeField, makeMorpher, morphPoints, displace, LIMITS } from './morph.js';
@@ -11,7 +11,7 @@ import { drawLines, makePen, COLORS, fmt, plain } from './overlay.js';
 import { compareSclera, complete, LEVEL_MAX } from './sclera.js';
 import {
   CALIB, POINTS, EYE_POINTS, EYE_SHOTS, scleraText, GROUPS, CONTEXT, SLIDERS, FULL, DIFF_KEYS, CHANGE_KEYS, SIDES_NOTE,
-  explain, posture, questions, sidesText, changesText,
+  LINE_KEYS, lineLabel, explain, posture, questions, sidesText, changesText,
 } from './text.js';
 import { SIDE, SIDES, other, moved, sameAmt, diffSides } from './sides.js';
 import { focal35 } from './exif.js';
@@ -19,7 +19,7 @@ import { demoPhoto, drawHead, DEMO_TRUTH } from './demo.js';
 import { cameraPossible, openCamera } from './camera.js';
 import { layoutCard, valueText, refText, diffText, oneText, stepText, amtText, SAME, PHOTO, PAIR } from './card.js';
 import { pdfDoc, canvasDoc } from './pdf.js';
-import { createScan, isScan, SCAN_STEPS } from './scan.js';
+import { createScan, isScan, lineChips, SCAN_STEPS } from './scan.js';
 import { can3D } from './view3d.js';
 
 const $ = (id) => document.getElementById(id);
@@ -41,7 +41,7 @@ const freshSide = () => ({
 const fresh = () => ({
   sides: { right: null, left: null }, side: 'right', demo: false,
   group: 'bl', raw: false, before: false, faceMm: null, ctx: {}, off: new Set(), notes: '', withMorph: true,
-  scan: null, mode: 'photo',
+  scan: null, mode: 'photo', lines: new Set(['bl']),
 });
 let S = fresh(), P = null, step = 'start';
 
@@ -247,11 +247,13 @@ function buildScene() {
       pen.line([{ x: 0, y: edge.y }, { x: stage.w, y: edge.y }], COLORS.level, { w: 1, dash: [4, 6], halo: 0.8 });
       pen.text('Låst ovanför linjen', f.dir > 0 ? 12 : stage.w - 12, edge.y - 12, COLORS.level, { align: f.dir > 0 ? 'left' : 'right' });
       if (!holding) drawGhost(P, pen, view);
+      const on = morphLines(); if (on.size) drawLines(g, view, p, a, on, { values: on.size === 1, use: measure(p, a.dir, a.mmPerPx) });
       for (const id of ['ls', 'li', 'sm', 'pog']) pen.dot(apply(view, p[id]), COLORS.bl, 2.5);
     },
   };
 }
 
+const morphLines = () => new Set(Object.keys(LINE_KEYS).filter((k) => S.lines.has(k)));
 function prepMorph(q = P) {
   const key = JSON.stringify([q.pts, q.calib]);
   if (q.morph?.key === key) return q.morph;
@@ -283,7 +285,7 @@ function render(light = false) {
 
 // ---------- 3D ----------
 
-const scan = createScan({ get: () => S.scan, set: (v) => { S.scan = v; scanPart = null; }, step: () => step, go: (to) => go(to), render: () => { render(); drawSteps(); }, faceMm: () => S.faceMm });
+const scan = createScan({ get: () => S.scan, set: (v) => { S.scan = v; scanPart = null; }, step: () => step, go: (to) => go(to), render: () => { render(); drawSteps(); }, faceMm: () => S.faceMm, lines: () => S.lines });
 let scanPart = null;
 function panelScan() {
   if (step !== 'scan') return;
@@ -460,7 +462,9 @@ function panelMorph() {
   }));
   for (const k in SLIDERS) { $(`sl-${k}`).value = P.amt[k]; $(`out-${k}`).textContent = P.amt[k] ? amtText(P.amt[k]) : '0 mm'; }
   const a = result(), v = morphed(P, a), o = S.sides[other(S.side)];
-  $('delta').replaceChildren(...CHANGE_KEYS.map((k) => el('div', {}, el('dt', { textContent: FULL[k] }), el('dd', { textContent: stepText(k, a.v[k], v[k]) }))));
+  const on = morphLines(), keys = on.size ? [...on].flatMap((g) => LINE_KEYS[g]) : CHANGE_KEYS;
+  $('lines').replaceChildren(...lineChips(Object.keys(LINE_KEYS), S.lines, () => render()));
+  $('delta').replaceChildren(...keys.map((k) => el('div', {}, el('dt', {}, lineLabel(k), ...(REF[k] ? [el('small', { textContent: `Riktvärde ${refText({ ref: REF[k], unit: k === 'nla' ? '°' : ' mm' })}${k === 'nla' ? '' : ' mm'}` })] : [])), el('dd', { textContent: stepText(k, a.v[k], v[k]) }))));
   $('copy').hidden = !o; if (!o) return;
   $('copy').disabled = sameAmt(P.amt, o.amt);
   $('copy').textContent = $('copy').disabled ? 'Lika på båda sidorna' : `Kopiera till ${SIDE[other(S.side)].low} sida`;
@@ -470,7 +474,10 @@ function panelMorph() {
 
 const tile = (q, size, scale, after) => {
   const m = prepMorph(q), a = result(q);
-  return photoTile(size, scale, after ? m.m.render(morphPx(q, a)) : m.base, [1, 0, 0, 1, 0, 0], faceRect(m.p, m.f), after ? (g, view) => drawGhost(q, makePen(g, scale), view) : null, [q.src, m.f.m]);
+  return photoTile(size, scale, after ? m.m.render(morphPx(q, a)) : m.base, [1, 0, 0, 1, 0, 0], faceRect(m.p, m.f), (g, view) => {
+    if (after) drawGhost(q, makePen(g, scale), view);
+    drawLines(g, view, after ? morphPoints(m.field, morphPx(q, a), m.p) : m.p, a, morphLines(), { k: scale * 0.6, values: false });
+  }, [q.src, m.f.m]);
 };
 const table = (caption, heads, rows) => el('table', {}, el('caption', { className: 'vh', textContent: caption }),
   el('thead', {}, el('tr', {}, el('td'), ...heads.map((t) => el('th', { scope: 'col', textContent: t })))),

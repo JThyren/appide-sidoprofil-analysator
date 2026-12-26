@@ -2,8 +2,9 @@
 import { loadModel, weld, normals, ModelError } from './mesh.js';
 import * as H from './head.js';
 import { View3D, viewQ, quatOf, rowsQ, mulQ, axisQ, can3D } from './view3d.js';
-import { makePen, COLORS, fmt, plain } from './overlay.js';
-import { MARKS3, SLIDERS3, MEASURES3, ASYM3, asymText } from './text.js';
+import { makePen, drawLines, COLORS, fmt, plain } from './overlay.js';
+import { measure } from './geometry.js';
+import { GROUPS, MARKS3, SLIDERS3, MEASURES3, ASYM3, asymText } from './text.js';
 import { SAME, SHOT, amtText, asymCell } from './card.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,6 +15,12 @@ export const SCAN_STEPS = [['scan', 'Skanning'], ['turn', 'Rikta in'], ['marks',
 export const isScan = (step) => ['scan', 'turn', 'marks', 'form'].includes(step);
 
 // Vyerna i förhållande till ansiktet: [namn, vridning, lutning]. Ordnade som när man går runt huvudet.
+export const lineChips = (keys, on, change) => keys.map((k) => {
+  const dot = el('i', { className: 'hue' }), b = el('button', { type: 'button', onclick: () => { on.has(k) ? on.delete(k) : on.add(k); change(k, on.has(k)); } }, dot, GROUPS[k]);
+  dot.style.background = COLORS[k]; press(b, on.has(k)); return b;
+});
+// Nasolabialvinkeln saknas i 3D, eftersom näspelaren inte är en av punkterna där.
+const LINES3 = ['bl', 'tvl', 'eline', 'vector'];
 const VIEWS = [['Höger', 90, 0, 'Från höger sida'], ['Snett', 45, 0, 'Snett från höger'], ['Fram', 0, 0, 'Rakt framifrån'], ['Snett', -45, 0, 'Snett från vänster'], ['Vänster', -90, 0, 'Från vänster sida'], ['Under', 0, -55, 'Snett underifrån']];
 const FACE = { target: [0, -18, 45], fit: 122 };
 // Jämnt ljus när det är färgen eller punkterna som ska synas.
@@ -145,7 +152,14 @@ export function createScan(host) {
     }
     if (step === 'form') {
       const f = fitted(s), m = f.marks, r = rowsQ(v.q)[2], line = (a, b, c, o) => pen.line([at(a), at(b)], c, { w: 1.4, halo: 0.8, ...o });
-      if (Math.abs(r[0]) > 0.985) { line([0, m.n[1] + 14, m.n[2]], [0, m.pog[1] - 26, m.n[2]], COLORS.bl); line([0, m.sn[1] + 8, m.sn[2]], [0, m.pog[1] - 26, m.sn[2]], COLORS.tvl); }
+      const on = new Set(LINES3.filter((k) => host.lines().has(k)));
+      if (s.tab === 'edit' && Math.abs(r[0]) > 0.985 && on.size) {
+        // Rakt från sidan är huvudet en vanlig profil, så linjerna ritas som på fotona.
+        const dir = r[0] < 0 ? 1 : -1, q = holding ? m : H.shapeMarks(m, f.fields, s.amt), end = dir > 0 ? 'R' : 'L', flat = (k) => ({ x: dir * k[2], y: -k[1] });
+        const p = Object.fromEntries(H.MID.map((k) => [k, flat(q[k])])); p.co = flat(q[`co${end}`]); p.ch = flat(q[`ch${end}`]); p.cm = p.pn;
+        const o = at([0, 0, 0]), X = at([0, 0, dir]), Y = at([0, -1, 0]);
+        drawLines(g, [X.x - o.x, X.y - o.y, Y.x - o.x, Y.y - o.y, o.x, o.y], p, { dir, v: measure(p, dir, 1) }, on, { values: on.size === 1 });
+      }
       if (s.tab === 'asym' && r[2] > 0.985) line([0, 80, 60], [0, m.pog[1] - 26, 60], COLORS.level, { dash: [5, 6] });
     }
   }
@@ -247,6 +261,11 @@ export function createScan(host) {
         $('pair3').append(...H.PAIR_SLIDERS.map((k) => slider(`p3-${k}`, k, sideKeys(k)))); $('mid3').append(...H.MID_SLIDERS.map((k) => slider(`m3-${k}`, k, () => [k])));
       }
       MODES.forEach(([, mode], i) => press($('modes').children[i], s.mode === mode)); $('contour-help').hidden = s.mode !== 2;
+      // Linjerna syns bara rakt från sidan, så huvudet vrids dit när en läggs på.
+      $('lines3').replaceChildren(...lineChips(LINES3, host.lines(), (k, on) => {
+        if (on && s.yaw !== 0 && s.yaw !== 4) { s.yaw = s.side === 'L' ? 4 : 0; view.look({ q: viewQ(VIEWS[s.yaw][1]), ...FACE }); }
+        host.render();
+      }));
       for (const [id, v] of [['side-R', 'R'], ['side-both', 'both'], ['side-L', 'L']]) press($(id), s.side === v);
       for (const k of H.PAIR_SLIDERS) {
         const a = s.amt[`${k}R`], b = s.amt[`${k}L`], v = s.side === 'R' ? a : s.side === 'L' ? b : (a + b) / 2; $(`p3-${k}`).value = v;
