@@ -2,10 +2,12 @@
 import { loadModel, weld, normals, ModelError } from './mesh.js';
 import * as H from './head.js';
 import { View3D, viewQ, quatOf, rowsQ, mulQ, axisQ, can3D } from './view3d.js';
-import { makePen, drawLines, COLORS, fmt, plain } from './overlay.js';
-import { measure } from './geometry.js';
+import { makePen, drawLines, drawInfo, COLORS, fmt, plain } from './overlay.js';
+import { measure, REF } from './geometry.js';
 import { GROUPS, MARKS3, SLIDERS3, MEASURES3, ASYM3, asymText } from './text.js';
-import { SAME, SHOT, amtText, asymCell } from './card.js';
+import { SAME, SHOT, amtText, asymCell, refText } from './card.js';
+import { BIG, SMALL, SCALE } from './shot.js';
+import { INFO_PIC } from './info.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -34,7 +36,8 @@ function freshScan(model) {
   return { name: model.name, demo: false, mesh: model, turn: null, face: null, marks: null, normals: {}, soft: new Set(), ok: new Set(), sel: 'porR', undo: [], fit: null, amt: H.still(), side: 'both', tab: 'edit', mode: 0, yaw: 1, light: [-0.6, 0.42] };
 }
 
-// host: { get(), set(scan), render(), faceMm(), go(step) }
+// host: { get(), set(scan), render(), faceMm(), go(step), lines() synliga linjer, chosen() valda linjer, pickLine(linje, på),
+//   marks() om punkter och gammal kontur ska synas, tools(), info(källa), shot(innehåll) }
 export function createScan(host) {
   let view = null, shown = '', busy = false, holding = false, lastForm = null;
   const C = () => host.get();
@@ -152,16 +155,20 @@ export function createScan(host) {
     }
     if (step === 'form') {
       const f = fitted(s), m = f.marks, r = rowsQ(v.q)[2], line = (a, b, c, o) => pen.line([at(a), at(b)], c, { w: 1.4, halo: 0.8, ...o });
-      const on = new Set(LINES3.filter((k) => host.lines().has(k)));
-      if (s.tab === 'edit' && Math.abs(r[0]) > 0.985 && on.size) {
-        // Rakt från sidan är huvudet en vanlig profil, så linjerna ritas som på fotona.
-        const dir = r[0] < 0 ? 1 : -1, q = holding ? m : H.shapeMarks(m, f.fields, s.amt), end = dir > 0 ? 'R' : 'L', flat = (k) => ({ x: dir * k[2], y: -k[1] });
-        const p = Object.fromEntries(H.MID.map((k) => [k, flat(q[k])])); p.co = flat(q[`co${end}`]); p.ch = flat(q[`ch${end}`]); p.cm = p.pn;
-        const o = at([0, 0, 0]), X = at([0, 0, dir]), Y = at([0, -1, 0]);
-        drawLines(g, [X.x - o.x, X.y - o.y, Y.x - o.x, Y.y - o.y, o.x, o.y], p, { dir, v: measure(p, dir, 1) }, on, { values: on.size === 1 });
-      }
+      if (s.tab === 'edit') lines3(g, at, sideOf(v.q), holding ? m : H.shapeMarks(m, f.fields, s.amt));
       if (s.tab === 'asym' && r[2] > 0.985) line([0, 80, 60], [0, m.pog[1] - 26, 60], COLORS.level, { dash: [5, 6] });
     }
+  }
+  // Rakt från sidan är huvudet en vanlig profil, så linjerna ritas som på fotona. dir: 1 från höger, −1 från vänster, 0 annars.
+  const sideOf = (q) => { const x = rowsQ(q)[2][0]; return Math.abs(x) > 0.985 ? (x < 0 ? 1 : -1) : 0; };
+  function profile(q, dir) {
+    const end = dir > 0 ? 'R' : 'L', flat = (k) => ({ x: dir * k[2], y: -k[1] }), p = Object.fromEntries(H.MID.map((k) => [k, flat(q[k])]));
+    return Object.assign(p, { co: flat(q[`co${end}`]), ch: flat(q[`ch${end}`]), cm: p.pn });
+  }
+  const flatView = (at, dir) => { const o = at([0, 0, 0]), X = at([0, 0, dir]), Y = at([0, -1, 0]); return [X.x - o.x, X.y - o.y, Y.x - o.x, Y.y - o.y, o.x, o.y]; };
+  function lines3(g, at, dir, marks, k = 1, values = true) {
+    const on = new Set(LINES3.filter((q) => host.lines().has(q))); if (!dir || !on.size) return;
+    const p = profile(marks, dir); drawLines(g, flatView(at, dir), p, { dir, v: measure(p, dir, 1) }, on, { k, values: values && on.size === 1, dots: host.marks() });
   }
   const markName = (id) => { const pair = !H.MID.includes(id), q = MARKS3[pair ? id.slice(0, -1) : id]; return pair ? `${q.name}, ${id.endsWith('R') ? 'höger' : 'vänster'}` : q.name; };
 
@@ -183,7 +190,7 @@ export function createScan(host) {
   }
   function drawForm() {
     const s = C(), f = fitted(s), edit = s.tab === 'edit', use = holding || !edit ? H.still() : s.amt, key = JSON.stringify([use, s.tab]);
-    view.mode = edit ? s.mode : 3; view.light = edit ? s.light : SOFT_LIGHT; $('light').hidden = !edit; view.ghost = edit && !holding && changed(s);
+    view.mode = edit ? s.mode : 3; view.light = edit ? s.light : SOFT_LIGHT; $('light').hidden = !edit; view.ghost = edit && !holding && host.marks() && changed(s); 
     if (key !== lastForm) { lastForm = key; const now = shaped(s, use); task = task.then(() => { view.update({ pos: now.pos, nrm: now.now, ...(!edit && { heat: asym(s).heat }) }); view.draw(); }); }
     view.size();
   }
@@ -262,9 +269,8 @@ export function createScan(host) {
       }
       MODES.forEach(([, mode], i) => press($('modes').children[i], s.mode === mode)); $('contour-help').hidden = s.mode !== 2;
       // Linjerna syns bara rakt från sidan, så huvudet vrids dit när en läggs på.
-      $('lines3').replaceChildren(...lineChips(LINES3, host.lines(), (k, on) => {
-        if (on && s.yaw !== 0 && s.yaw !== 4) { s.yaw = s.side === 'L' ? 4 : 0; view.look({ q: viewQ(VIEWS[s.yaw][1]), ...FACE }); }
-        host.render();
+      $('lines3').replaceChildren(...lineChips(LINES3, host.chosen(), (k, on) => {
+        host.pickLine(k, on); if (on) toSide(); host.render();
       }));
       for (const [id, v] of [['side-R', 'R'], ['side-both', 'both'], ['side-L', 'L']]) press($(id), s.side === v);
       for (const k of H.PAIR_SLIDERS) {
@@ -273,13 +279,14 @@ export function createScan(host) {
       }
       for (const k of H.MID_SLIDERS) { $(`m3-${k}`).value = s.amt[k]; $(`m3-${k}-out`).textContent = s.amt[k] ? (k === 'shift' ? `${amtText(s.amt[k]).slice(1)} åt ${s.amt[k] > 0 ? 'vänster' : 'höger'}` : amtText(s.amt[k])) : '0 mm'; }
       $('delta3').replaceChildren(...measureRows(s).map((r) => el('div', {}, el('dt', { textContent: r.name }), el('dd', { className: r.changed ? '' : 'same', textContent: r.text }))));
-      $('reset3').disabled = !changed(s);
+      $('reset3').disabled = $('big3').disabled = !changed(s); host.tools();
     } else {
       const { rows } = asym(s), t = asymText(rows); $('asym-lead').textContent = t.lead; $('asym-body').textContent = t.body;
       $('asym-table').replaceChildren(el('table', {}, el('caption', { className: 'vh', textContent: 'Skillnad mellan höger och vänster sida' }), el('tbody', {}, ...rows.map((r) => el('tr', { className: r.clear ? 'mark' : '' }, el('th', { scope: 'row', textContent: ASYM3[r.key].name }), el('td', { textContent: asymCell(r) }))))));
     }
     drawForm();
   }
+  function toSide() { const s = C(); if (s.yaw !== 0 && s.yaw !== 4) { s.yaw = s.side === 'L' ? 4 : 0; view.look({ q: viewQ(VIEWS[s.yaw][1]), ...FACE }); } }
   const say3 = (t) => { $('form-note').textContent = t; $('form-note').hidden = !t; };
   const short = (v) => (v ? amtText(v).replace(' mm', '') : '0');
 
@@ -292,7 +299,7 @@ export function createScan(host) {
     const s = C(); snapshot(s); s.ok.add(s.sel); s.soft.delete(s.sel); const i = ORDER.indexOf(s.sel), rest = [...ORDER.slice(i + 1), ...ORDER.slice(0, i)];
     select(rest.find((id) => s.soft.has(id)) || rest.find((id) => !s.ok.has(id)) || s.sel);
   };
-  $('undo3').onclick = undo;
+  $('undo3').onclick = undo; $('big3').onclick = big; $('ref-info3').onclick = info;
   for (const [id, tab] of [['tab-edit', 'edit'], ['tab-asym', 'asym']]) $(id).onclick = () => { const s = C(); s.tab = tab; if (tab === 'asym') { s.yaw = 2; view.look({ q: viewQ(0), ...FACE }); } host.render(); };
   for (const [id, side] of [['side-R', 'R'], ['side-both', 'both'], ['side-L', 'L']]) $(id).onclick = () => { const s = C(); s.side = side; if (side !== 'both') { s.yaw = side === 'R' ? 1 : 3; view.look({ q: viewQ(VIEWS[s.yaw][1]), ...FACE }); } host.render(); };
   $('reset3').onclick = () => { C().amt = H.still(); host.render(); };
@@ -321,6 +328,35 @@ export function createScan(host) {
     if (v.owner !== s) { v.owner = s; shown = ''; task = task.then(() => v.setMesh({ ...s.mesh, pos: f.pos, nrm: f.now, base: f.base, heat: null })); }
     return task.then(go);
   }
+  // Stor bild från den vy som visas, med samma ljus och yta.
+  function big() {
+    const s = C(), f = fitted(s), v = view, q = [...v.q], dir = sideOf(q), v0 = f.v, v1 = after(s);
+    const put3 = (amt) => { const w = shaped(s, amt); v.update({ pos: w.pos, nrm: w.now }); };
+    const shoot = (o, marks, k, ghost, values) => v.snapshot(Math.round(o.w * SCALE), Math.round(o.h * SCALE), { q, ...FACE, light: s.light, mode: s.mode, ghost, background: [0.914, 0.886, 0.875], overlay: (g, at) => lines3(g, at, dir, marks, k * SCALE, values) });
+    const measures = measureRows(s, 'till').filter((r) => r.changed).map((r) => {
+      if (r.key === 'chin') return { key: r.key, name: r.name, text: r.text };
+      return { key: r.key, name: r.name, from: r.from, to: r.to, diff: `${fmt(Math.round(v1[r.key]) - Math.round(v0[r.key]))} mm`, ref: REF[r.key] ? refText({ ref: REF[r.key], unit: ' mm' }) : '' };
+    });
+    const { pair, mid } = changeRows(s), one = (t) => (t === SAME ? '0' : t);
+    task = task.then(() => {
+      put3(H.still()); const original = shoot(SMALL, f.marks, 0.5, false, false);
+      put3(s.amt); const image = shoot(BIG, H.shapeMarks(f.marks, f.fields, s.amt), 1, host.marks(), true);
+      lastForm = null; drawForm();
+      return host.shot({ title: 'Huvudet i 3D med ändringar', image, original, measures, changes: [...pair.map(([name, [r, l]]) => [name, r === l ? r : `H ${one(r)}, V ${one(l)}`]), ...mid.map(([name, [t]]) => [name, t])] });
+    });
+  }
+  // Rutan om riktvärden, med huvudet från den sida som visas.
+  function info() {
+    const s = C(), f = fitted(s), dir = sideOf(view.q) || (s.side === 'L' ? -1 : 1), now = H.shapeMarks(f.marks, f.fields, s.amt), p = profile(now, dir), v = measure(p, dir, 1);
+    host.info({
+      groups: LINES3, values: () => ({ from: measure(profile(f.marks, dir), dir, 1), to: v }),
+      picture: (group) => {
+        const [y0, y1, z] = group === 'bl' ? [now.n[1] + 36, now.pog[1] - 30, now.n[2] - 8] : group === 'vector' ? [now.n[1] + 18, now.pn[1] - 14, now.coR[2] + 8] : [now.pn[1] + 11, now.pog[1] - 14, now.sn[2]];
+        return task.then(() => view.snapshot(INFO_PIC.w * 2.5, INFO_PIC.h * 2.5, { q: viewQ(dir * 90), target: [0, (y0 + y1) / 2, z], fit: (y0 - y1) / 2, light: s.light, mode: 0, ghost: false, background: [0.914, 0.886, 0.875],
+          overlay: (g, at) => { const m = flatView(at, dir), a = { dir, v, mmPerPx: 1 }; drawInfo(g, m, p, a, group, 2.5); } }));
+      },
+    });
+  }
   const cell = (v) => (v ? amtText(v) : SAME);
   const changeRows = (s) => ({
     pair: H.PAIR_SLIDERS.filter((k) => s.amt[`${k}R`] || s.amt[`${k}L`]).map((k) => [SLIDERS3[k][0], [cell(s.amt[`${k}R`]), cell(s.amt[`${k}L`])]]),
@@ -328,7 +364,7 @@ export function createScan(host) {
   });
 
   return {
-    open, demo, changed, cardPart, ready: () => !!C()?.face, asymClear: () => !!C()?.face && asym().rows.some((r) => r.clear),
+    open, demo, changed, toSide, cardPart, ready: () => !!C()?.face, asymClear: () => !!C()?.face && asym().rows.some((r) => r.clear),
     render(step) {
       const s = C(); $('views').hidden = $('light').hidden = step !== 'form'; $('undo3').hidden = $('compare3').hidden = true;
       if (step === 'scan' || !s) return;

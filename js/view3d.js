@@ -339,7 +339,7 @@ export class View3D {
   snapshot(w, h, o) {
     const keep = ['q', 'target', 'fit', 'zoom', 'pan', 'light', 'mode', 'ghost', 'w', 'h'].map((k) => [k, this[k]]), size = [this.c.width, this.c.height], out = document.createElement('canvas');
     Object.assign(this, { zoom: 1, pan: [0, 0], w, h }, o); this.c.width = out.width = w; this.c.height = out.height = h;
-    this.paint(w, h, 1, o.background); out.getContext('2d').drawImage(this.c, 0, 0);
+    this.paint(w, h, 1, o.background); const g = out.getContext('2d'); g.drawImage(this.c, 0, 0); o.overlay?.(g, (p) => this.project(p));
     for (const [k, v] of keep) this[k] = v; this.c.width = size[0]; this.c.height = size[1]; this.draw(true);
     return out;
   }

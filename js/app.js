@@ -7,11 +7,11 @@ import {
 import { detect } from './detect.js';
 import { makeField, makeMorpher, morphPoints, toPx, moves, CONTROLS, START } from './morph.js';
 import { Stage } from './stage.js';
-import { drawLines, makePen, COLORS, fmt, plain } from './overlay.js';
+import { drawLines, drawInfo, makePen, COLORS, fmt, plain } from './overlay.js';
 import { compareSclera, complete, LEVEL_MAX } from './sclera.js';
 import {
   CALIB, POINTS, EYE_POINTS, EYE_SHOTS, scleraText, GROUPS, CONTEXT, FULL, DIFF_KEYS, SIDES_NOTE, MORPH_TABS, MORPH_ROWS, MORPH_LABELS,
-  LINE_KEYS, lineLabel, explain, posture, questions, sidesText, changesText, changeKeys,
+  LINE_KEYS, REF_KEYS, LINE_INFO, REF_NOTE, lineLabel, refWords, explain, posture, questions, sidesText, changesText, changeKeys,
 } from './text.js';
 import { SIDE, SIDES, other, moved, sameAmt, diffSides } from './sides.js';
 import { focal35 } from './exif.js';
@@ -21,6 +21,8 @@ import { layoutCard, valueText, refText, diffText, oneText, stepText, amtText, c
 import { pdfDoc, canvasDoc } from './pdf.js';
 import { createScan, isScan, lineChips, SCAN_STEPS } from './scan.js';
 import { can3D } from './view3d.js';
+import { openShot, saveBlob, BIG, SMALL, SCALE } from './shot.js';
+import { openInfo, INFO_PIC } from './info.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -41,7 +43,7 @@ const freshSide = () => ({
 const fresh = () => ({
   sides: { right: null, left: null }, side: 'right', demo: false, tab: 'nose',
   group: 'bl', raw: false, before: false, faceMm: null, ctx: {}, off: new Set(), notes: '', withMorph: true,
-  scan: null, mode: 'photo', lines: new Set(['bl']),
+  scan: null, mode: 'photo', lines: new Set(['bl']), marks: true, linesOn: true, info: '',
 });
 let S = fresh(), P = null, step = 'start';
 
@@ -244,25 +246,27 @@ function buildScene() {
     image: on ? M.m.render(amt) : M.base, m: [1, 0, 0, 1, 0, 0], points: [],
     overlay(g, view) {
       const pen = makePen(g), at = (q) => apply(view, q), jaw = (q) => [M.f.por, q.go, q.me].map(at);
-      if (S.tab === 'implants') {
+      if (S.marks && S.tab === 'implants') {
         if (on && (P.amt.angleV || P.amt.angleB)) pen.line(jaw(M.p), COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 });
         pen.line(jaw(p), COLORS.nla, { w: 1.5 });
       }
-      if (on) {
+      if (on && S.marks) {
         const y = at({ x: 0, y: T.top }).y;
         pen.line([{ x: 0, y }, { x: stage.w, y }], COLORS.level, { w: 1, dash: [4, 6], halo: 0.8 });
         pen.text('Oförändrat ovanför linjen', f.dir > 0 ? 12 : stage.w - 12, y - 12, COLORS.level, { align: f.dir > 0 ? 'left' : 'right' });
         drawGhost(M, T, pen, view);
       }
       const lines = morphLines(a);
-      if (lines.size) drawLines(g, view, p, a, lines, { values: lines.size === 1, use: measure(p, a.dir, a.mmPerPx) });
-      for (const id of MORPH_DOTS[S.tab]) pen.dot(at(p[id]), COLORS.bl, 2.5);
+      if (lines.size) drawLines(g, view, p, a, lines, { values: lines.size === 1, dots: S.marks, use: measure(p, a.dir, a.mmPerPx) });
+      if (S.marks) for (const id of MORPH_DOTS[S.tab]) pen.dot(at(p[id]), COLORS.bl, 2.5);
     },
   };
 }
 const MORPH_DOTS = { nose: ['n', 'pn', 'sn'], upper: ['pn', 'sn', 'ls'], lower: ['li', 'sm', 'pog', 'me'], chin: ['li', 'sm', 'pog', 'me', 'c'], implants: ['ch', 'go', 'me'] };
 
-const morphLines = (a) => visible(a, Object.keys(LINE_KEYS).filter((k) => S.lines.has(k)));
+// Linjerna som är valda, och de som också syns i bilden just nu.
+const chosen = (a) => visible(a, Object.keys(LINE_KEYS).filter((k) => S.lines.has(k)));
+const morphLines = (a) => (S.linesOn ? chosen(a) : new Set());
 function prepMorph(q = P) {
   const key = JSON.stringify([q.pts, q.calib]);
   if (q.morph?.key === key) return q.morph;
@@ -298,6 +302,7 @@ function render(light = false) {
   if (light) { if (!frameReq) frameReq = requestAnimationFrame(() => { frameReq = 0; render(); }); return; }
   $('undo').hidden = !P.undo.length || !(['level', 'points', 'sclera'].includes(step));
   $('compare').hidden = step !== 'morph';
+  if (step === 'morph') drawTools('');
   document.body.toggleAttribute('data-noimg', step === 'sclera' && !P.eye.src[P.eye.shot]);
   drawToggle();
   if (['level', 'points', 'analysis', 'morph'].includes(step) || (step === 'sclera' && P.eye.src[P.eye.shot])) { scene = buildScene(); stage.set(scene); }
@@ -307,7 +312,9 @@ function render(light = false) {
 
 // ---------- 3D ----------
 
-const scan = createScan({ get: () => S.scan, set: (v) => { S.scan = v; scanPart = null; }, step: () => step, go: (to) => go(to), render: () => { render(); drawSteps(); }, faceMm: () => S.faceMm, lines: () => S.lines });
+const scan = createScan({ get: () => S.scan, set: (v) => { S.scan = v; scanPart = null; }, step: () => step, go: (to) => go(to), render: () => { render(); drawSteps(); }, faceMm: () => S.faceMm, lines: () => (S.linesOn ? S.lines : new Set()), chosen: () => S.lines, pickLine, marks: () => S.marks, tools: () => drawTools('3'),
+  info: (src) => openInfo(src, S.info || [...S.lines][0] || 'eline'), shot: (c) => openShot({ date: shotDate(S.scan.demo), foot: shotFoot(c.measures), ...c }, `sidoprofil-3d-${stamp()}.jpg`),
+});
 let scanPart = null;
 function panelScan() {
   if (step !== 'scan') return;
@@ -464,6 +471,7 @@ function panelAnalysis() {
         el('span', { textContent: r.label }), el('b', { textContent: valueText(r) }), bar(r),
         el('small', { textContent: r.ref ? `Riktvärde ${refText(r)}${r.unit === '°' ? '' : ' mm'}: ${r.verdict}` : S.group === 'bl' ? 'Strecket är linjen. Riktvärde saknas för foto.' : 'Strecket är hornhinnan.' })))),
       ...e.notes.map((t) => el('p', { textContent: t })),
+      ...(e.rows.length ? [el('div', { className: 'act' }, el('button', { type: 'button', id: 'to-info', textContent: 'Så läser du linjen', onclick: () => infoPhotos(S.group) }))] : []),
       ...(e.todo ? [el('div', { className: 'act' }, el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { P.psel = e.todo; go('points'); } }))] : []),
     );
   }
@@ -500,11 +508,12 @@ function panelMorph() {
   for (const k in tab.sliders) { $(`sl-${k}`).value = P.amt[k]; $(`out-${k}`).textContent = outText(k); }
 
   const a = result(), { from, after: to } = morphed(P, a), o = S.sides[other(S.side)];
-  $('lines').replaceChildren(...lineChips([...visible(a, Object.keys(LINE_KEYS))], S.lines, () => render()));
+  $('lines').replaceChildren(...lineChips([...visible(a, Object.keys(LINE_KEYS))], S.lines, (k, on) => { pickLine(k, on); render(); }));
+  $('big').disabled = !moved(P.amt);
   // Först måtten för de valda linjerna, med riktvärde, sedan det som hör till fliken.
-  const own = new Set([...morphLines(a)].flatMap((g) => LINE_KEYS[g])), deg = (k) => k === 'nla';
+  const own = new Set([...chosen(a)].flatMap((g) => LINE_KEYS[g]));
   $('delta').replaceChildren(...[...new Set([...own, ...MORPH_ROWS[S.tab]])].filter((k) => k in from).map((k) => el('div', {},
-    el('dt', {}, own.has(k) ? lineLabel(k) : MORPH_LABELS[k], ...(own.has(k) && REF[k] ? [el('small', { textContent: `Riktvärde ${refText({ ref: REF[k], unit: deg(k) ? '°' : ' mm' })}${deg(k) ? '' : ' mm'}` })] : [])),
+    el('dt', {}, own.has(k) ? lineLabel(k) : MORPH_LABELS[k], ...(own.has(k) && REF[k] ? [el('small', { textContent: `Riktvärde ${refWords(k)}` })] : [])),
     el('dd', { textContent: stepText(k, from[k], to[k]) }))));
   const loose = (tab.need || []).filter((id) => P.soft[id]);
   $('morph-loose').hidden = !loose.length;
@@ -519,13 +528,51 @@ function panelMorph() {
 
 // ---------- Jämför ----------
 
-const tile = (q, size, scale, after) => {
+// marks, lines: rita den gamla konturen och referenslinjerna. k: hur stora de blir.
+const tile = (q, size, scale, after, { marks = true, lines = null, k = 0.6, values = false } = {}) => {
   const m = prepMorph(q), a = result(q);
   return photoTile(size, scale, after ? m.m.render(morphPx(q, a)) : m.base, [1, 0, 0, 1, 0, 0], faceRect(m.p, m.f), (g, view) => {
-    if (after) drawGhost(m, m.field.resolve(morphPx(q, a)), makePen(g, scale), view);
-    drawLines(g, view, after ? morphPoints(m.field, morphPx(q, a), m.p) : m.p, a, morphLines(a), { k: scale * 0.6, values: false });
+    if (after && marks) drawGhost(m, m.field.resolve(morphPx(q, a)), makePen(g, scale), view);
+    drawLines(g, view, after ? morphPoints(m.field, morphPx(q, a), m.p) : m.p, a, lines || chosen(a), { k: scale * k, values, dots: marks, ...(values && after && { use: morphed(q, a).after }) });
   }, [q.src, m.f.m]);
 };
+
+// ---------- Stor bild och riktvärden ----------
+
+const stamp = () => new Date().toLocaleDateString('sv-SE'), shotDate = (demo) => stamp() + (demo ? ' (exempel)' : '');
+const shotFoot = (rows, own) => [
+  ...(rows.length ? ['Minus betyder bakom linjen och plus framför.'] : []), ...(rows.some((r) => r.key === 'eLs' || r.key === 'eLi') ? [`E-line: ${LINE_INFO.eline.lead}`] : []),
+  ...(rows.some((r) => r.ref) ? [REF_NOTE] : []), ...(own === false ? ['Skala: schablon, 117 mm mellan näsrot och haktipp. Måtten kan slå fel med cirka 10 %.'] : []),
+];
+// Bilden sparas som den ser ut i steget Testa, med eller utan punkter och linjer.
+const SHOT_KEYS = [...new Set([...Object.values(LINE_KEYS).flat(), 'tip', 'blSn', 'fold', 'gonial', 'throat', 'sag'])];
+function bigPhoto(side) {
+  const q = S.sides[side], a = result(q), { from, after } = morphed(q, a), lines = morphLines(a), look = { marks: S.marks, lines, k: 1 };
+  const measures = SHOT_KEYS.filter((k) => k in from).map((k) => { const u = k === 'nla' || k === 'gonial' ? '°' : ' mm', d = Math.round(after[k]) - Math.round(from[k]); return { key: k, name: MORPH_LABELS[k] || lineLabel(k), from: oneText(k, from[k]), to: oneText(k, after[k]), d, diff: `${fmt(d)}${u}`, ref: REF[k] ? refText({ ref: REF[k], unit: u }) : '' }; }).filter((r) => r.d);
+  return openShot({
+    title: `${SIDE[side].name} sida med ändringar`, date: shotDate(S.demo), measures, foot: shotFoot(measures, a.scaleKnown), changes: changeRows([q]).map(([name, [text]]) => [name, text]),
+    image: tile(q, BIG, SCALE, true, { ...look, values: lines.size === 1 }), original: tile(q, SMALL, SCALE, false, { ...look, k: 0.5 }),
+  }, `sidoprofil-${side === 'right' ? 'hoger' : 'vanster'}-${stamp()}.jpg`);
+}
+function pickLine(k, on) { if (on) { S.linesOn = true; S.info = k; } else if (S.info === k) S.info = ''; }
+// n: '' för fotona och '3' för 3D-läget.
+function drawTools(n) {
+  $(`show-marks${n}`).textContent = S.marks ? 'Dölj punkter' : 'Visa punkter';
+  $(`show-lines${n}`).textContent = S.linesOn && S.lines.size ? 'Dölj linjer' : 'Visa linjer';
+}
+const flipLines = () => { if (S.linesOn && S.lines.size) S.linesOn = false; else { S.linesOn = true; if (!S.lines.size) S.lines.add('bl'); } };
+// Utsnittet i rutan om riktvärden: det som linjen handlar om, i den profil som syns just nu.
+function infoPhoto(group) {
+  const m = prepMorph(), a = result(), px = morphPx(P, a), now = step === 'morph', p = now ? morphPoints(m.field, px, m.p) : m.p, U = faceLengthPx(p), d = a.dir;
+  const box = (x0, x1, y, y1) => ({ x: Math.min(d * x0, d * x1), y, w: x1 - x0, h: y1 - y }), f = (k) => d * p[k].x;
+  const rect = group === 'bl' ? box(f('n') - 0.7 * U, f('n') + 0.7 * U, p.n.y - 0.32 * U, p.pog.y + 0.26 * U) : group === 'vector' ? box(f('co') - 0.5 * U, f('co') + 0.5 * U, p.co.y - 0.2 * U, p.ch.y + 0.3 * U)
+    : group === 'nla' ? box(f('sn') - 0.45 * U, f('sn') + 0.5 * U, p.pn.y - 0.25 * U, p.li.y + 0.14 * U) : box(f('sn') - 0.42 * U, f('sn') + 0.42 * U, p.pn.y - 0.1 * U, p.pog.y + 0.13 * U);
+  return photoTile(INFO_PIC, 2.5, now ? m.m.render(px) : m.base, [1, 0, 0, 1, 0, 0], rect, (g, view) => { drawInfo(g, view, p, a, group, 2.5); }, [P.src, m.f.m]);
+}
+function infoPhotos(group) {
+  const a = result(), v = morphed(P, a), now = step === 'morph';
+  openInfo({ groups: [...visible(a, Object.keys(REF_KEYS))], values: () => ({ from: v.from, to: now ? v.after : v.from }), picture: infoPhoto }, group);
+}
 const table = (caption, heads, rows) => el('table', {}, el('caption', { className: 'vh', textContent: caption }),
   el('thead', {}, el('tr', {}, el('td'), ...heads.map((t) => el('th', { scope: 'col', textContent: t })))),
   el('tbody', {}, ...rows.map(([label, cells, mark]) => el('tr', { className: mark ? 'mark' : '' }, el('th', { scope: 'row', textContent: label.replace('E-line', 'E-\u2060line') }), ...cells.map((t) => el('td', { className: t === SAME ? 'same' : '', textContent: t }))))));
@@ -538,9 +585,10 @@ function panelBoth() {
   $('both-seg').hidden = !any;
   $('show-after').setAttribute('aria-pressed', !S.before); $('show-before').setAttribute('aria-pressed', S.before);
   $('both-pics').replaceChildren(...list.map(({ side, q }) => {
-    const c = tile(q, PAIR, 2.4, !S.before); c.setAttribute('role', 'img');
+    const c = tile(q, PAIR, 2.4, !S.before, { marks: S.marks, lines: morphLines(result(q)) }); c.setAttribute('role', 'img');
     c.setAttribute('aria-label', `${SIDE[side].name} sida${S.before || !moved(q.amt) ? ', original' : ', med dina ändringar'}`);
-    return el('figure', {}, c, el('figcaption', { textContent: `${SIDE[side].name} sida` }), el('button', { type: 'button', textContent: moved(q.amt) ? 'Ändra' : 'Testa ändringar', onclick: () => go('morph', side) }));
+    return el('figure', {}, c, el('figcaption', { textContent: `${SIDE[side].name} sida` }), el('button', { type: 'button', textContent: moved(q.amt) ? 'Ändra' : 'Testa ändringar', onclick: () => go('morph', side) }),
+      ...(moved(q.amt) ? [el('button', { type: 'button', className: 'big-one', textContent: 'Spara stor bild', onclick: () => bigPhoto(side) })] : []));
   }));
   $('both-changes').hidden = !any;
   if (any) {
@@ -602,25 +650,11 @@ function drawSheet(c = cardData()) {
 
 async function save(kind) {
   const c = cardData(); if (!c.sides.length && !c.scan) return;
-  const stamp = new Date().toLocaleDateString('sv-SE'), name = `sidoprofil-${stamp}.${kind}`;
+  const name = `sidoprofil-${stamp()}.${kind}`;
   let blob;
   if (kind === 'pdf') { const d = pdfDoc(); layoutCard(d, c); blob = d.blob('Sidoprofil inför konsultation'); }
   else { const d = canvasDoc(3); layoutCard(d, c); blob = await new Promise((r) => d.canvas.toBlob(r, 'image/png')); }
-  try {
-    if (hosted) {
-      const dl = await window.claude?.use('downloads');
-      if (!dl) throw new Error('nosave');
-      await dl.save({ filename: name, data: blob });
-      return say('save-msg', 'Filen är sparad.');
-    }
-    const file = new File([blob], name, { type: blob.type });
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] });
-    const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-  } catch (e) {
-    if (e?.name === 'AbortError' || e?.code === 'declined') return;
-    say('save-msg', 'Det gick inte att spara filen här. Öppna sidan i en vanlig webbläsare, eller ta en skärmbild av kortet.');
-  }
+  await saveBlob(blob, name, (t) => say('save-msg', t));
 }
 
 // ---------- Navigering ----------
@@ -727,6 +761,13 @@ for (const n of document.querySelectorAll('[data-nudge]')) {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', d); svg.append(path); b.append(svg); return b;
   }));
 }
+for (const n of ['', '3']) {
+  $(`show-marks${n}`).onclick = () => { S.marks = !S.marks; render(); };
+  $(`show-lines${n}`).onclick = () => { flipLines(); if (n && S.linesOn) scan.toSide(); render(); };
+}
+$('big').onclick = () => bigPhoto(S.side);
+$('ref-info').onclick = () => infoPhotos(S.info || [...S.lines][0] || 'eline');
+for (const id of ['info', 'shot']) { $(`${id}-close`).onclick = () => $(id).close(); $(id).onclick = (e) => { if (e.target === $(id)) $(id).close(); }; }
 $('home').onclick = () => go('start');
 $('go-photo').onclick = () => go('photo');
 $('go-demo').onclick = $('demo2').onclick = loadDemo;

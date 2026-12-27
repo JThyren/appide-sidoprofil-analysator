@@ -69,6 +69,56 @@ export const FULL = {
 // Linjer som går att lägga på medan reglagen dras, och måtten som hör till var och en.
 export const LINE_KEYS = { bl: ['blLs', 'blPog'], tvl: ['nose', 'tvlLs', 'tvlLi', 'tvlPog'], eline: ['nose', 'eLs', 'eLi'], nla: ['nla'], vector: ['vector'] };
 export const lineLabel = (k) => ({ blLs: 'Överläppen mot Barcelona Line', eLs: 'Överläppen mot E-line' })[k] || FULL[k];
+
+// ---------- Så läses linjerna ----------
+
+export const REF_KEYS = { bl: ['blLs', 'blPog'], tvl: ['tvlLs', 'tvlLi', 'tvlPog'], eline: ['eLs', 'eLi'], nla: ['nla'], vector: ['vector'] };
+export const REF_NAMES = ROW;
+const mm = (a, b) => (a === b ? a : `${a}–${b}`);
+// Riktvärdet i ord, så att minus inte går att missförstå.
+export function refWords(key) {
+  if (!REF[key]) return '';
+  const [lo, hi] = REF[key];
+  if (key === 'nla') return `${lo}–${hi}°`;
+  if (key === 'nose') return `${lo}–${hi} mm`;
+  return hi <= 0 ? `${mm(-hi, -lo)} mm bakom linjen` : lo >= 0 ? `${mm(lo, hi)} mm framför linjen` : `från ${-lo} mm bakom till ${hi} mm framför linjen`;
+}
+export const valueWords = (key, v) => (key === 'nla' ? `${plain(v)}°` : key === 'nose' ? `${plain(v)} mm` : !Math.round(v) ? 'på linjen' : `${plain(v)} mm ${v < 0 ? 'bakom' : 'framför'}`);
+// lead: det som oftast missförstås.
+export const LINE_INFO = {
+  bl: {
+    lead: 'Linjen visar om käkarna ligger långt fram eller bak. Läpparna ska inte ligga på den.',
+    text: [
+      'Lodlinje från näsroten. Den är framtagen för överkäkens framtänder, som inte syns på ett foto. I en studie från 2023 fick profiler med tänderna 0–4 mm framför linjen bäst betyg. Läpparna ligger framför tänderna, så de hamnar normalt en bit framför linjen.',
+      'För hakan finns bara en äldre tumregel: på linjen eller strax bakom.',
+    ],
+  },
+  tvl: {
+    lead: 'Överläppen ligger normalt framför linjen, underläppen nära den och hakan på eller strax bakom.',
+    text: [
+      'Lodlinje genom näsbasen. Det är bara näsbasen som ska ligga på linjen.',
+      'Ligger överkäken långt bak följer linjen med bakåt. Då kan en tillbakadragen haka se normal ut.',
+    ],
+  },
+  eline: {
+    lead: 'Läpparna ligger normalt bakom linjen. Målet är inte att de ska nudda den.',
+    text: [
+      'Linje från nästippen till haktippen. Överläppen ligger oftast längre bakom linjen än underläppen.',
+      'Linjen flyttas när näsan eller hakan ändras. Med en kortare näsa eller en haka längre bak hamnar läpparna närmare linjen, fast de själva inte har rört sig.',
+      'I många grupper är det vanligt att läpparna når fram till linjen eller ligger framför den.',
+    ],
+  },
+  nla: {
+    lead: 'Det här är en vinkel, inte en linje att nå fram till.',
+    text: ['Vinkeln mellan näsans undersida och överläppen. Den blir större om nästippen pekar mer uppåt eller om överläppen ligger längre bak, och mindre om det är tvärtom.'],
+  },
+  vector: {
+    lead: 'Linjen visar om kinden under ögat ligger framför eller bakom ögat.',
+    text: ['Lodlinje genom hornhinnan. Ligger kinden framför kallas det positiv vektor, i linje neutral och bakom negativ. Det finns inget riktvärde i millimeter.', 'En negativ vektor är inte ett fel i sig. Den kan bero på kinden, men också på att ögat är framträdande.'],
+  },
+};
+export const REF_NOTE = 'Riktvärdena är genomsnitt från små grupper vuxna med vit bakgrund, inte mål att träffa. Att ligga utanför är inte ett fel.';
+
 export const DIFF_KEYS = ['blPog', 'tvlLs', 'tvlLi', 'tvlPog', 'nla', 'vector'];
 export const CHANGE_KEYS = ['blPog', 'tvlLs', 'eLi', 'nla'];
 // Mått som bara tas med när reglagen har ändrat dem. list: [{ from, after }], måtten före och efter.

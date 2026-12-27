@@ -1,5 +1,5 @@
 // Ritar referenslinjer. Samma funktion används i appen, på startsidan och på kortet.
-import { apply, faceLengthPx } from './geometry.js';
+import { apply, faceLengthPx, REF } from './geometry.js';
 
 export const COLORS = {
   level: '#2b0f14', bl: '#1d3fd8', tvl: '#00756a', eline: '#c2185b', nla: '#b84a00', vector: '#6a2bb8',
@@ -33,23 +33,64 @@ export function makePen(g, k = 1) {
   return pen;
 }
 
+// Riktvärdena som ytor i världskoordinater, för linjer som har sådana: [{ key, pts }].
+export function refZones(p, a, group) {
+  const { dir, mmPerPx } = a, U = faceLengthPx(p), h = 0.034 * U, out = [];
+  if (group === 'tvl') for (const [id, key] of [['ls', 'tvlLs'], ['li', 'tvlLi'], ['pog', 'tvlPog']]) {
+    const [x0, x1] = REF[key].map((v) => p.sn.x + (dir * v) / mmPerPx), y = p[id].y;
+    out.push({ key, pts: [{ x: x0, y: y - h }, { x: x1, y: y - h }, { x: x1, y: y + h }, { x: x0, y: y + h }] });
+  }
+  if (group === 'eline') {
+    const dx = p.pog.x - p.pn.x, dy = p.pog.y - p.pn.y, L = Math.hypot(dx, dy), e = { x: dx / L, y: dy / L }, n = { x: dir * e.y, y: -dir * e.x }; // n pekar framåt
+    for (const [id, key] of [['ls', 'eLs'], ['li', 'eLi']]) {
+      const t = (p[id].x - p.pn.x) * e.x + (p[id].y - p.pn.y) * e.y, at = (v, s) => ({ x: p.pn.x + e.x * (t + s) + (n.x * v) / mmPerPx, y: p.pn.y + e.y * (t + s) + (n.y * v) / mmPerPx });
+      const [lo, hi] = REF[key]; out.push({ key, pts: [at(lo, -h), at(hi, -h), at(hi, h), at(lo, h)] });
+    }
+  }
+  if (group === 'nla') {
+    const a1 = Math.atan2(p.cm.y - p.sn.y, p.cm.x - p.sn.x), [lo, hi] = REF.nla.map((v) => (dir * v * Math.PI) / 180), r = 0.27 * U, pts = [{ ...p.sn }];
+    for (let i = 0; i <= 8; i++) { const t = a1 + lo + ((hi - lo) * i) / 8; pts.push({ x: p.sn.x + r * Math.cos(t), y: p.sn.y + r * Math.sin(t) }); }
+    out.push({ key: 'nla', pts });
+  }
+  return out;
+}
+function drawRefs(g, view, p, a, group, k = 1) {
+  for (const { pts } of refZones(p, a, group)) {
+    g.beginPath(); pts.forEach((q, i) => { const s = apply(view, q); if (i) g.lineTo(s.x, s.y); else g.moveTo(s.x, s.y); }); g.closePath();
+    g.save(); g.lineJoin = 'round'; g.fillStyle = 'rgba(255,255,255,.55)'; g.fill(); g.globalAlpha = 0.3; g.fillStyle = COLORS[group]; g.fill(); g.globalAlpha = 1;
+    g.strokeStyle = COLORS[group]; g.lineWidth = 1.2 * k; g.stroke(); g.restore();
+  }
+}
+
+// Bilden i rutan om riktvärden: linjen, fälten och små punkter så att fälten syns.
+const INFO_DOTS = { bl: ['ls', 'pog'], tvl: ['ls', 'li', 'pog'], eline: ['ls', 'li'], nla: [], vector: ['ch'] };
+export function drawInfo(g, view, p, a, group, k) {
+  drawRefs(g, view, p, a, group, k);
+  drawLines(g, view, p, a, new Set([group]), { k, values: false, names: false, dots: false });
+  const pen = makePen(g, k); for (const id of INFO_DOTS[group]) pen.dot(apply(view, p[id]), '#2b0f14', 2);
+}
+
 // view: värld→skärm. p: punkter i världskoordinater. a: resultat från analyse().
 // show: mängd av 'bl','tvl','eline','nla','vector'. values: rita ut mm-tal.
-export function drawLines(g, view, p, a, show, { k = 1, values = true, names = true, use = a.v } = {}) {
-  const pen = makePen(g, k), dir = a.dir, U = faceLengthPx(p);
+export function drawLines(g, view, p, a, show, { k = 1, values = true, names = true, dots = true, use = a.v } = {}) {
+  const pen = makePen(g, k); if (!dots) pen.dot = () => {};
+  const dir = a.dir, U = faceLengthPx(p);
   const S = (q) => apply(view, q);
   const at = (x, y) => S({ x, y });
   const end = dir > 0 ? 'left' : 'right';
   const v = use;
+  // Tal som annars hade hamnat på varandra flyttas isär i höjdled.
+  const stack = () => { let last = -Infinity; return (y) => (last = Math.max(y, last + 15 * k)); };
 
   // Tvärmått från en lodlinje till en punkt, med talet på bakgrundssidan.
   const ticks = (x, list, color, labelX) => {
+    const free = stack();
     for (const [q, val] of list) {
       pen.line([at(x, q.y), S(q)], color, { w: 1.5 });
       pen.dot(S(q), color);
       if (values) {
         const e = at(dir * Math.max(dir * x, dir * q.x, labelX != null ? dir * labelX : -Infinity), q.y);
-        pen.text(`${fmt(val)} mm`, e.x + dir * 9 * k, e.y, color, { align: end });
+        pen.text(`${fmt(val)} mm`, e.x + dir * 9 * k, free(e.y), color, { align: end });
       }
     }
   };
@@ -71,14 +112,14 @@ export function drawLines(g, view, p, a, show, { k = 1, values = true, names = t
   if (show.has('eline')) {
     const dx = p.pog.x - p.pn.x, dy = p.pog.y - p.pn.y, ext = (t) => at(p.pn.x + dx * t, p.pn.y + dy * t);
     pen.line([ext(-0.12), ext(1.22)], COLORS.eline);
-    const L2 = dx * dx + dy * dy;
+    const L2 = dx * dx + dy * dy, free = stack();
     for (const [q, val] of [[p.ls, v.eLs], [p.li, v.eLi]]) {
       const t = ((q.x - p.pn.x) * dx + (q.y - p.pn.y) * dy) / L2, foot = { x: p.pn.x + dx * t, y: p.pn.y + dy * t };
       pen.line([S(q), S(foot)], COLORS.eline, { w: 1.5 });
       pen.dot(S(q), COLORS.eline);
       if (values) {
         const e = S(dir * foot.x > dir * q.x ? foot : q);
-        pen.text(`${fmt(val)} mm`, e.x + dir * 9 * k, e.y, COLORS.eline, { align: end });
+        pen.text(`${fmt(val)} mm`, e.x + dir * 9 * k, free(e.y), COLORS.eline, { align: end });
       }
     }
     pen.dot(S(p.pn), COLORS.eline); pen.dot(S(p.pog), COLORS.eline);

@@ -78,14 +78,14 @@ export function pdfDoc() {
 }
 
 // Samma gränssnitt, men ritar på en canvas. Används för PNG-exporten och förhandsvisningen.
-export function canvasDoc(scale = 2.5) {
+export function canvasDoc(scale = 2.5, size = A4) {
   const pages = [];
   let g;
   const page = () => {
     const c = document.createElement('canvas');
-    c.width = A4[0] * scale; c.height = A4[1] * scale;
+    c.width = size[0] * scale; c.height = size[1] * scale;
     g = c.getContext('2d'); g.scale(scale, scale);
-    g.fillStyle = '#ffffff'; g.fillRect(0, 0, ...A4);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, ...size);
     pages.push(c);
   };
   page();
@@ -100,7 +100,7 @@ export function canvasDoc(scale = 2.5) {
       pages.forEach((p, i) => o.drawImage(p, 0, i * (h + gap)));
       return c;
     },
-    page, width: A4[0], height: A4[1],
+    page, width: size[0], height: size[1],
     measure(s, size, bold) { font(size, bold); return g.measureText(s).width; },
     text(s, x, y, size, { bold = false, color = '#000000' } = {}) { font(size, bold); g.fillStyle = color; g.fillText(s, x, y); },
     rect(x, y, w, h, color) { g.fillStyle = color; g.fillRect(x, y, w, h); },

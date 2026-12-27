@@ -7,7 +7,7 @@ import { CONTROLS, moves } from './morph.js';
 
 const INK = '#2b0f14', SOFT = '#6d555a', RULE = '#e3d3d0';
 
-const wrap = (d, s, w, size, bold) => {
+export const wrap = (d, s, w, size, bold) => {
   const out = [];
   for (const para of String(s).split('\n')) {
     let line = '';

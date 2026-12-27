@@ -145,15 +145,16 @@
       <div id="edit3" class="stack">
         <div id="modes" class="seg" role="group" aria-label="Yta"></div>
         <p id="contour-help" class="fine">Varje linje är 2 mm djup, som höjdkurvor på en karta. Täta linjer betyder brant yta, glesa linjer platt.</p>
-        <h3>Referenslinjer</h3>
-        <div id="lines3" class="picks" role="group" aria-label="Referenslinjer"></div>
+        <h3>Punkter och referenslinjer</h3>
+        <div id="tools3" class="tools" role="group" aria-label="Visa på bilden"><button id="show-marks3" type="button">Dölj punkter</button><button id="show-lines3" type="button">Dölj linjer</button></div>
+        <div class="linerow"><button id="ref-info3" class="info" type="button" aria-label="Om linjerna och riktvärdena"><span aria-hidden="true">i</span></button><div id="lines3" class="picks one" role="group" aria-label="Referenslinjer"></div></div>
         <p class="fine">Linjerna syns rakt från höger eller vänster.</p>
         <h3>Kind och käkvinkel</h3>
         <div class="seg" role="group" aria-label="Sida"><button type="button" id="side-R">Höger</button><button type="button" id="side-both">Båda</button><button type="button" id="side-L">Vänster</button></div>
         <div id="pair3" class="slides"></div>
         <h3>Näsa, läpp och käke</h3>
         <div id="mid3" class="slides"></div>
-        <div class="act"><button id="reset3" type="button">Nollställ</button></div>
+        <div class="act"><button id="big3" class="main" type="button">Spara stor bild</button><button id="reset3" type="button">Nollställ</button></div>
         <h3>Måtten före och efter</h3>
         <dl id="delta3" class="delta"></dl>
         <p class="fine">Reglagen flyttar hudytan och visar geometri, inte hur en behandling skulle bli. Panna, ögon och öron är låsta. Dra i den runda ljusplattan för att flytta ljuset, så framträder konturerna av skuggorna.</p>
@@ -237,14 +238,15 @@
     </section>
 
     <section data-for="morph">
-      <h2>Testa förändringar</h2>
-      <div id="lines" class="picks one" role="group" aria-label="Referenslinjer"></div>
+      <h2 class="vh">Testa förändringar</h2>
+      <div id="tools" class="tools" role="group" aria-label="Visa på bilden"><button id="show-marks" type="button">Dölj punkter</button><button id="show-lines" type="button">Dölj linjer</button></div>
+      <div class="linerow"><button id="ref-info" class="info" type="button" aria-label="Om linjerna och riktvärdena"><span aria-hidden="true">i</span></button><div id="lines" class="picks one" role="group" aria-label="Referenslinjer"></div></div>
       <div id="morph-tabs" class="tabs" role="tablist" aria-label="Del av ansiktet"></div>
       <div id="morph-loose" class="note stack" hidden></div>
       <div id="sliders" class="slides" role="tabpanel"></div>
-      <div class="act"><button id="reset" type="button">Nollställ alla reglage</button><button id="copy" type="button"></button></div>
+      <div class="act"><button id="big" class="main" type="button">Spara stor bild</button><button id="copy" type="button"></button><button id="reset" type="button">Nollställ alla</button></div>
       <dl id="delta" class="delta"></dl>
-      <p class="fine">Knapparna överst lägger på referenslinjer, en eller flera. Med en enda linje står måtten i bilden, annars bara i listan här. Varje sida har egna reglage.</p>
+      <p class="fine">Knapparna överst lägger på referenslinjer, en eller flera. Med en enda linje står måtten i bilden, annars bara i listan här. Den stora bilden sparas som du ser den, så dölj punkter och linjer först om du vill ha den ren.</p>
       <div id="morph-notes" class="stack"></div>
       <p class="fine">Reglagen anger hur långt ben, tänder eller implantat flyttas. Hur mycket huden följer med är genomsnitt från studier, och skillnaden mellan personer är stor. Bilden visar en möjlig riktning, inte hur en behandling skulle bli. Be läkaren visa en riktig planering.</p>
     </section>
@@ -303,6 +305,22 @@
     <button type="button" id="cam-shoot" aria-label="Ta bild"></button>
     <button type="button" id="cam-flip">Byt kamera</button>
   </div>
+</dialog>
+
+<dialog id="info" class="sheet" aria-labelledby="info-title">
+  <div class="sheet-top"><h2 id="info-title">Så läser du linjerna</h2><button type="button" id="info-close">Stäng</button></div>
+  <div id="info-tabs" class="tabs" role="tablist" aria-label="Linje"></div>
+  <p id="info-lead" class="big"></p>
+  <figure id="info-pic"></figure>
+  <div id="info-rows"></div>
+  <div id="info-text" class="stack"></div>
+</dialog>
+
+<dialog id="shot" class="sheet" aria-labelledby="shot-title">
+  <div class="sheet-top"><h2 id="shot-title">Stor bild</h2><button type="button" id="shot-close">Stäng</button></div>
+  <button type="button" id="shot-save" class="main">Spara bilden</button>
+  <p id="shot-msg" class="note" role="status" hidden></p>
+  <img id="shot-img" alt="">
 </dialog>
 
 <script type="module" src="js/app.js"></script>
