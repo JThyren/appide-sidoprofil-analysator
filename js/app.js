@@ -39,7 +39,7 @@ const freshSide = () => ({
   amt: { ...START }, undo: [],
 });
 const fresh = () => ({
-  sides: { right: null, left: null }, side: 'right', demo: false, tab: 'upper',
+  sides: { right: null, left: null }, side: 'right', demo: false, tab: 'nose',
   group: 'bl', raw: false, before: false, faceMm: null, ctx: {}, off: new Set(), notes: '', withMorph: true,
   scan: null, mode: 'photo', lines: new Set(['bl']),
 });
@@ -260,7 +260,7 @@ function buildScene() {
     },
   };
 }
-const MORPH_DOTS = { upper: ['pn', 'sn', 'ls'], lower: ['li', 'sm', 'pog', 'me'], chin: ['li', 'sm', 'pog', 'me', 'c'], implants: ['ch', 'go', 'me'] };
+const MORPH_DOTS = { nose: ['n', 'pn', 'sn'], upper: ['pn', 'sn', 'ls'], lower: ['li', 'sm', 'pog', 'me'], chin: ['li', 'sm', 'pog', 'me', 'c'], implants: ['ch', 'go', 'me'] };
 
 const morphLines = (a) => visible(a, Object.keys(LINE_KEYS).filter((k) => S.lines.has(k)));
 function prepMorph(q = P) {
@@ -790,4 +790,9 @@ document.fonts?.ready.then(() => { drawHero(); render(); });
 restart(); // nollställer även fält som webbläsaren minns från förra besöket
 drawSteps();
 
-if (!hosted && 'serviceWorker' in navigator && isSecureContext && self === top) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!hosted && 'serviceWorker' in navigator && isSecureContext && self === top) {
+  const sw = navigator.serviceWorker, had = !!sw.controller;
+  // En ny version visas direkt, men bara från startsidan så att inga foton går förlorade.
+  sw.addEventListener('controllerchange', () => { if (had && step === 'start') location.reload(); });
+  sw.register('sw.js').then((r) => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
+}

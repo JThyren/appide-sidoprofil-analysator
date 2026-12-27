@@ -93,6 +93,7 @@ main{display:flex;flex-direction:column;overflow:hidden}
 
 /* Punkter */
 .picks{display:flex;flex-wrap:wrap;gap:8px}
+.picks.one{flex-wrap:nowrap;overflow-x:auto;margin:-6px -16px 0;padding:6px 16px;scrollbar-width:none}.picks.one button{flex:none}
 .picks button{min-height:44px;padding:8px 13px;font-size:15px}
 .picks button[aria-pressed=true]{background:var(--act);color:var(--on-act)}
 .picks button i{width:9px;height:9px;border-radius:50%;margin-right:8px;border:2px solid currentColor;flex:none}
@@ -197,7 +198,7 @@ fieldset{border:0;margin:0;padding:0;display:grid;gap:2px}legend{font-weight:700
   [data-step=start] #panel,[data-step=photo] #panel,[data-step=scan] #panel,[data-step=both] #panel,[data-step=card] #panel,[data-noimg] #panel{flex:1}
   [data-noimg] [data-for=sclera]{max-width:760px;margin:auto}
   #panel>section{padding:26px 26px 40px}
-  .tabs{flex-wrap:wrap;margin-inline:0;padding-inline:0}
+  .tabs,.picks.one{flex-wrap:wrap;margin-inline:0;padding-inline:0}
   #panel>.hero{flex-direction:row}
   .pic{flex:1 1 52%}.say{flex:1 1 48%;justify-content:center;background:none;padding:24px max(26px,4vw)}
   .hero .say button:not(.main){background:var(--bg)}.hero .fine{color:var(--ink)}

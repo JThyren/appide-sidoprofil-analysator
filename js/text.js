@@ -159,10 +159,16 @@ export function explain(group, a) {
 // Steget Testa. Reglagens gränser ligger i CONTROLS och andelarna i RATIO, båda i morph.js.
 // need: punkter som måste sitta rätt för att gruppen ska stämma.
 export const MORPH_TABS = {
-  upper: {
-    name: 'Näsa och överkäke',
+  nose: {
+    name: 'Näsa',
     sliders: {
       nose: ['Näsans längd framåt', 'Kortare', 'Längre', 'Bara näsan. Tippen flyttas mest, näsryggen mindre och näsbasen inte alls.'],
+    },
+    notes: ['Reglaget ändrar bara hur långt näsan sticker ut, inte tippens höjd, bredden eller en puckel.'],
+  },
+  upper: {
+    name: 'Överkäke',
+    sliders: {
       maxilla: ['Hela överkäken', 'Bakåt', 'Framåt', 'Näsan följer med: näsbasen drygt halva vägen, tippen ungefär en tredjedel och lite uppåt.'],
       lipU: ['Överläpp och framtänder', 'Bakåt', 'Framåt', 'Bara läppen. Näsan står still.'],
     },
@@ -198,7 +204,8 @@ export const MORPH_TABS = {
   },
 };
 export const MORPH_ROWS = {
-  upper: ['nose', 'tip', 'blSn', 'tvlLs', 'nla'],
+  nose: ['nose', 'tip', 'nla', 'eLi'],
+  upper: ['tip', 'blSn', 'tvlLs', 'nla'],
   lower: ['blPog', 'tvlPog', 'eLi', 'throat', 'sag'],
   chin: ['blPog', 'eLi', 'fold', 'throat', 'sag'],
   implants: ['vector', 'gonial'],
