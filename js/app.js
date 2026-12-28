@@ -574,11 +574,11 @@ function panelMorph() {
 
 // ---------- Jämför ----------
 
-// marks, lines: rita den gamla konturen och referenslinjerna. k: hur stora de blir.
-const tile = (q, size, scale, after, { marks = true, lines = null, k = 0.6, values = false } = {}) => {
+// marks, ghost, lines: rita punkterna, den gamla konturen och referenslinjerna. k: hur stora de blir.
+const tile = (q, size, scale, after, { marks = true, ghost = marks, lines = null, k = 0.6, values = false } = {}) => {
   const m = prepMorph(q), a = result(q);
   return photoTile(size, scale, after ? m.m.render(morphPx(q, a)) : m.base, [1, 0, 0, 1, 0, 0], faceRect(m.p, m.f), (g, view) => {
-    if (after && marks) drawGhost(m, m.field.resolve(morphPx(q, a)), makePen(g, scale), view);
+    if (after && ghost) drawGhost(m, m.field.resolve(morphPx(q, a)), makePen(g, scale), view);
     drawLines(g, view, after ? morphPoints(m.field, morphPx(q, a), m.p) : m.p, a, lines || chosen(a), { k: scale * k, values, dots: marks, ...(values && after && { use: morphed(q, a).after }) });
   }, [q.src, m.f.m]);
 };
@@ -671,7 +671,7 @@ function cardData() {
   const sides = use.map((side) => {
     const q = S.sides[side], f = frame(false, q), p = mapPts(f.m, q.pts), a = result(q);
     const photo = photoTile(size, 3.2, q.src, f.m, faceRect(p, f), (g, view) => drawLines(g, view, p, a, visible(a, Object.keys(GROUPS)), { k: pair ? 1.9 : 2.3, values: false }));
-    return { side, a, photo, amt: q.amt, ...(changed && { ...morphed(q, a), before: tile(q, PAIR, 3.2, false), changed: tile(q, PAIR, 3.2, true) }) };
+    return { side, a, photo, amt: q.amt, ...(changed && { ...morphed(q, a), before: tile(q, PAIR, 3.2, false), changed: tile(q, PAIR, 3.2, true, { ghost: false }) }) };
   });
   const diffs = pair ? diffSides(sides[0].a, sides[1].a, Object.keys(sides[0].a.v).filter((k) => !['nose', 'tip', 'fold'].includes(k))) : [];
   const qs = questions(sides, S.ctx, diffs, on.scan ? { asym: scan.asymClear() } : null);
