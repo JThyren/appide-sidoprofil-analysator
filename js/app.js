@@ -22,6 +22,7 @@ import { pdfDoc, canvasDoc } from './pdf.js';
 import { createScan, isScan, lineChips, SCAN_STEPS } from './scan.js';
 import { can3D } from './view3d.js';
 import { openShot, saveBlob, BIG, SMALL, SCALE } from './shot.js';
+import { zoomable } from './viewer.js';
 import { openInfo, INFO_PIC } from './info.js';
 
 const $ = (id) => document.getElementById(id);
@@ -214,6 +215,8 @@ const stage = new Stage($('stage'), {
       if (next) { pickEye(next); return; }
     }
     if (step === 'level' && id === 'por' && !P.set.or) P.sel = 'or'; render(); },
+  // Ett andra finger landade: det var ett nyp och ingen flytt.
+  abort() { if (step === 'morph') { if (pull) P.amt = { ...pull.amt }; render(); } else undo(); },
   nudge,
   moved(v) { $('refit').hidden = !v; },
 });
@@ -342,7 +345,7 @@ function render(light = false) {
   if (!P) return;
   if (light) { if (!frameReq) frameReq = requestAnimationFrame(() => { frameReq = 0; render(); }); return; }
   $('undo').hidden = !P.undo.length || !(['level', 'points', 'sclera'].includes(step));
-  $('compare').hidden = step !== 'morph'; $('pane').classList.toggle('left', ['points', 'analysis', 'morph'].includes(step) && dirOf(P.calib.por, P.calib.or) < 0);
+  $('compare').hidden = step !== 'morph'; $('full').hidden = !['level', 'points', 'analysis', 'morph'].includes(step); $('pane').classList.toggle('left', ['points', 'analysis', 'morph'].includes(step) && dirOf(P.calib.por, P.calib.or) < 0);
   if (step === 'morph') drawTools('');
   document.body.toggleAttribute('data-noimg', step === 'sclera' && !P.eye.src[P.eye.shot]);
   drawToggle();
@@ -388,7 +391,7 @@ const slots = Object.fromEntries(SIDES.map((s) => {
   const file = el('input', { type: 'file', accept: 'image/*', onchange(e) { loadFile(e.target.files[0], s); e.target.value = ''; } });
   file.id = `file-${s}`;
   const word = el('span'), pick = el('label', { className: 'btn' }, word, file), again = el('button', { type: 'button', textContent: 'Fota om', onclick: () => shoot([s]) });
-  $('slots').append(el('div', { className: 'slot' }, el('h3', { textContent: `${name} sida` }), el('div', { className: 'thumb' }, face, thumb), el('p', { className: 'fine', textContent: `Näsan pekar åt ${low}` }), pick, again));
+  $('slots').append(el('div', { className: 'slot' }, el('h3', { textContent: `${name} sida` }), el('div', { className: 'thumb' }, face, zoomable(thumb, { source: () => S.sides[s]?.src })), el('p', { className: 'fine', textContent: `Näsan pekar åt ${low}` }), pick, again));
   return [s, { face, thumb, word, pick, again }];
 }));
 function panelPhoto() {
@@ -634,7 +637,7 @@ function panelBoth() {
   $('both-pics').replaceChildren(...list.map(({ side, q }) => {
     const c = tile(q, PAIR, 2.4, !S.before, { marks: S.marks, lines: morphLines(result(q)) }); c.setAttribute('role', 'img');
     c.setAttribute('aria-label', `${SIDE[side].name} sida${S.before || !moved(q.amt) ? ', original' : ', med dina ändringar'}`);
-    return el('figure', {}, c, el('figcaption', { textContent: `${SIDE[side].name} sida` }), el('button', { type: 'button', textContent: moved(q.amt) ? 'Ändra' : 'Testa ändringar', onclick: () => go('morph', side) }),
+    return el('figure', {}, zoomable(c, { sharp: () => tile(q, PAIR, 6, !S.before, { marks: S.marks, lines: morphLines(result(q)) }) }), el('figcaption', { textContent: `${SIDE[side].name} sida` }), el('button', { type: 'button', textContent: moved(q.amt) ? 'Ändra' : 'Testa ändringar', onclick: () => go('morph', side) }),
       ...(moved(q.amt) ? [el('button', { type: 'button', className: 'big-one', textContent: 'Spara stor bild', onclick: () => bigPhoto(side) })] : []));
   }));
   $('both-changes').hidden = !any;
@@ -688,6 +691,7 @@ function panelCard() {
   const on = onCard(); $('morph-tick').hidden = !((on.photos && have().some((s) => moved(S.sides[s].amt))) || (on.scan && scan.changed()));
   drawSheet(c);
 }
+zoomable($('sheet'), { sharp: () => { const d = canvasDoc(3); layoutCard(d, cardData()); return d.canvas; } }); zoomable($('shot-img'));
 function drawSheet(c = cardData()) {
   if (!c.sides.length && !c.scan) return; // skanningens bilder är på väg
   const d = canvasDoc(2.2), s = $('sheet'); layoutCard(d, c);
@@ -732,6 +736,7 @@ function drawNext() {
 }
 
 function go(to, side = S.side) {
+  setFull(false);
   const from = step;
   step = to; S.raw = false;
   if (isScan(to)) S.mode = 'scan'; else if (to !== 'card' && to !== 'start') S.mode = 'photo';
@@ -841,6 +846,15 @@ $('eye-demo').onclick = () => {
 $('eye-clear').onclick = () => { P.eye.src[P.eye.shot] = null; P.eye.pts[P.eye.shot] = {}; P.eye.sel = 'por'; P.undo = []; render(); };
 $('undo').onclick = undo;
 $('refit').onclick = fitStage;
+// Bildytan i helskärm, med samma punkter och knappar som annars.
+const REST = ['header', 'footer', '#panel', '#sides'].map((q) => document.querySelector(q));
+function setFull(on) {
+  if (document.body.hasAttribute('data-full') === on) return;
+  document.body.toggleAttribute('data-full', on); $('full').setAttribute('aria-pressed', on); $('full').setAttribute('aria-label', on ? 'Stäng helskärm' : 'Visa i helskärm');
+  for (const n of REST) n.inert = on;
+}
+$('full').onclick = () => setFull(!document.body.hasAttribute('data-full'));
+addEventListener('keydown', (e) => { if (e.key === 'Escape') setFull(false); });
 $('show-near').onclick = () => { S.near = !S.near; fitStage(); render(); };
 $('next-pt').onclick = () => {
   const ids = Object.keys(POINTS); P.ok.add(P.psel); P.soft[P.psel] = false;

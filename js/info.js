@@ -2,6 +2,7 @@
 import { GROUPS, LINE_INFO, REF_NOTE, REF_KEYS, REF_NAMES, refWords, valueWords } from './text.js';
 import { REF } from './geometry.js';
 import { COLORS } from './overlay.js';
+import { zoomable } from './viewer.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -29,7 +30,7 @@ export function openInfo(src, group) {
     Promise.resolve(src.picture(g)).then((c) => {
       if (mine !== turn || !c) return;
       c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Din profil med ${GROUPS[g]}${zone ? ' och riktvärdena som färgade fält' : ''}`);
-      $('info-pic').replaceChildren(c, el('figcaption', { className: 'fine', textContent: g === 'nla' ? 'Det färgade fältet visar riktvärdet. De två strecken är din vinkel.' : zone ? 'De färgade fälten visar riktvärdet. Punkterna visar var du ligger.' : 'Linjen har inget riktvärde att rita ut.' }));
+      $('info-pic').replaceChildren(zoomable(c), el('figcaption', { className: 'fine', textContent: g === 'nla' ? 'Det färgade fältet visar riktvärdet. De två strecken är din vinkel.' : zone ? 'De färgade fälten visar riktvärdet. Punkterna visar var du ligger.' : 'Linjen har inget riktvärde att rita ut.' }));
     });
   };
   show(src.groups.includes(group) ? group : src.groups[0]);

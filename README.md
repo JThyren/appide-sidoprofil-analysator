@@ -13,7 +13,7 @@ Kamera, vattenpass och offline-läge kräver HTTPS eller `localhost`. GitHub Pag
 
 ## Flöde
 
-Foto → Vågrät → Punkter → Analys → Testa → Jämför → Kort. Användaren tar en bild av höger och en av vänster sida. Varje sida har egen vågrätning, egna punkter, egna reglage och egen ångra-historik, och växlas med knapparna ovanför bilden. I Testa ändras näsa, haka och hals del för del, med reglage eller genom att dra i punkterna. Det går att lägga på en eller flera referenslinjer medan reglagen dras, dölja punkter och linjer var för sig och spara en stor bild med originalet och en sammanfattning. Infoknappen visar varje linjes riktvärde som ett fält i den egna profilen. Jämför visar ändringarna på båda sidorna och hur originalbilderna skiljer sig åt. Det går att fortsätta med bara en sida.
+Foto → Vågrät → Punkter → Analys → Testa → Jämför → Kort. Användaren tar en bild av höger och en av vänster sida. Varje sida har egen vågrätning, egna punkter, egna reglage och egen ångra-historik, och växlas med knapparna ovanför bilden. Alla bilder går att nypa, dra och dubbeltrycka i som i Foton på iPhone. Bildytan kan visas i helskärm med punkter och knappar kvar. Ett nyp flyttar aldrig en punkt. I Testa ändras näsa, haka och hals del för del, med reglage eller genom att dra i punkterna. Det går att lägga på en eller flera referenslinjer medan reglagen dras, dölja punkter och linjer var för sig och spara en stor bild med originalet och en sammanfattning. Infoknappen visar varje linjes riktvärde som ett fält i den egna profilen. Jämför visar ändringarna på båda sidorna och hur originalbilderna skiljer sig åt. Det går att fortsätta med bara en sida.
 
 **3D:** Skanning → Rikta in → Punkter → 3D → Kort. Huvudet skannas med en annan app och filen öppnas här. Appen letar upp ansiktet, lägger det rakt och föreslår 19 punkter. Sedan går det att vrida huvudet, flytta ljuset, visa hud, lera eller höjdlinjer, ändra kindben, käkvinklar, haka och läpp (parvis eller per sida) och se en karta över asymmetrin. Foton och skanning kan ligga på samma kort.
 
@@ -40,6 +40,8 @@ Taket är 3 miljoner ytor. Bilder större än 4096 px förminskas.
 | `js/overlay.js`, `js/stage.js` | Linjer, punkter, förstoringsglas och zoom |
 | `js/camera.js`, `js/exif.js` | Guidad fotografering, vattenpass, brännvidd |
 | `js/card.js`, `js/pdf.js` | Konsultationskortet som PDF och PNG, med en egen sida för ändringarna |
+| `js/zoom.js` | Nyp, dra, dubbeltryck och glid, delas av bildytan och helskärmen |
+| `js/viewer.js` | Bilder i helskärm |
 | `js/info.js` | Rutan som förklarar linjerna och riktvärdena |
 | `js/shot.js` | Den stora bilden efter ändringarna, och att spara filer |
 | `js/mesh.js` | Läser 3D-filer och zip |

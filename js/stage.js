@@ -1,6 +1,7 @@
 // Bildytan: visar en bild, låter användaren dra punkter med förstoringsglas och zooma.
 import { apply, invert } from './geometry.js';
 import { makePen, COLORS } from './overlay.js';
+import { Zoom } from './zoom.js';
 
 const mul = (a, b) => [
   a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1],
@@ -11,14 +12,14 @@ const mul = (a, b) => [
 export class Stage {
   constructor(canvas, cb) {
     this.c = canvas; this.g = canvas.getContext('2d'); this.cb = cb;
-    this.view = [1, 0, 0, 1, 0, 0]; this.rect = null;
+    this.zoom = new Zoom(() => this.draw(), () => matchMedia('(prefers-reduced-motion: reduce)').matches); this.rect = null;
     this.scene = null; this.touch = new Map(); this.drag = null; this.showLoupe = false;
-    this.ro = new ResizeObserver(() => { this.size(); this.refit(); });
+    this.ro = new ResizeObserver(() => { const { w, h } = this; this.size(); if (w !== this.w || h !== this.h) this.refit(); else this.draw(); });
     this.ro.observe(canvas.parentElement);
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
     for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, (e) => this.up(e));
-    canvas.addEventListener('wheel', (e) => { if (!this.scene) return; e.preventDefault(); this.zoomAt(this.pos(e), Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+    canvas.addEventListener('wheel', (e) => { if (!this.scene) return; e.preventDefault(); this.zoom.by(this.pos(e), Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))); }, { passive: false });
     canvas.addEventListener('keydown', (e) => {
       const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       if (!d || !this.scene?.selected) return;
@@ -33,34 +34,36 @@ export class Stage {
     this.c.width = Math.max(1, Math.round(b.width * r)); this.c.height = Math.max(1, Math.round(b.height * r));
   }
 
-  // rect i världskoordinater: {x, y, w, h}
-  fit(rect) { this.rect = rect; this.refit(); }
-
-  refit() {
-    if (!this.rect || !this.w) return;
-    const q = this.rect, s = Math.min(this.w / q.w, this.h / q.h);
-    this.view = [s, 0, 0, s, this.w / 2 - (q.x + q.w / 2) * s, this.h / 2 - (q.y + q.h / 2) * s];
-    this.base = s; this.home = [...this.view]; this.draw();
+  // rect i världskoordinater: {x, y, w, h}. whole: det går att zooma ut till hela bilden.
+  fit(rect, whole = false) { this.rect = rect; this.whole = whole; this.refit(); }
+  refit() { if (this.rect && this.w) this.zoom.fit({ w: this.w, h: this.h }, this.rect, this.area(), this.whole); }
+  // Hela bilden i världskoordinater, så långt går det att panorera.
+  area() {
+    const s = this.scene; if (!s?.image) return this.rect;
+    const w = s.image.naturalWidth || s.image.width, h = s.image.naturalHeight || s.image.height, c = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => apply(s.m, { x, y }));
+    const x = Math.min(...c.map((q) => q.x)), y = Math.min(...c.map((q) => q.y));
+    return { x, y, w: Math.max(...c.map((q) => q.x)) - x, h: Math.max(...c.map((q) => q.y)) - y };
   }
-
-  zoomAt(p, f) {
-    const s = this.view[0], t = Math.max(this.base * 0.8, Math.min(this.base * 8, s * f)), k = t / s;
-    this.view = [t, 0, 0, t, p.x - (p.x - this.view[4]) * k, p.y - (p.y - this.view[5]) * k];
-    this.draw();
-  }
+  get view() { const z = this.zoom; return [z.s, 0, 0, z.s, z.x, z.y]; }
 
   // scene: { image, m (bild→värld), points:[{id, p, label, soft}], selected, movable, overlay(g, view) }
   // grab: punkterna flyttas bara när man träffar dem, annars flyttas bilden. Talet är punkternas storlek.
-  set(scene) { this.scene = scene; this.draw(); }
+  set(scene) { this.scene = scene; if (this.rect) this.zoom.reach(this.area()); this.draw(); }
 
   pos(e) { const b = this.c.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
   world(p) { return apply(invert(this.view), p); }
 
   down(e) {
     if (!this.scene) return;
-    this.c.setPointerCapture(e.pointerId);
-    const p = this.pos(e); this.touch.set(e.pointerId, p);
-    if (this.touch.size === 2) { this.drag = null; this.showLoupe = false; this.pinch = this.span(); return; }
+    // Första fingret: glöm fingrar som telefonen aldrig sa hade släppt, annars slutar nypet fungera.
+    if (e.isPrimary) { this.touch.clear(); this.drag = null; this.pinch = false; }
+    try { this.c.setPointerCapture(e.pointerId); } catch { /* fingret har redan släppt */ }
+    const p = this.pos(e), t = e.timeStamp; this.touch.set(e.pointerId, p); this.zoom.stop();
+    if (this.touch.size === 2) {
+      // Ett nyp ska aldrig flytta en punkt, även om det ena fingret hann före.
+      if (this.drag?.moved && this.drag.id) this.cb.abort?.(this.drag.id);
+      this.drag = null; this.showLoupe = false; this.pinch = true; this.zoom.grab(...this.touch.values(), t); return;
+    }
     if (this.touch.size > 2) return;
     let hit = null;
     const now = this.scene.points?.find((q) => q.id === this.scene.selected), near = now && apply(this.view, now.p);
@@ -73,43 +76,43 @@ export class Stage {
     }
     const sel = this.scene.points?.find((q) => q.id === (hit?.id ?? this.scene.selected));
     // Är den valda punkten inte utplacerad än hamnar den där man trycker.
-    this.drag = { start: p, moved: false, hit: !!hit, id: this.scene.grab && !hit ? null : sel?.id ?? this.scene.selected, from: sel ? { ...sel.p } : this.world(p), view: [...this.view] };
+    const id = !this.scene.movable || (this.scene.grab && !hit) ? null : sel?.id ?? this.scene.selected;
+    this.drag = { start: p, moved: false, hit: !!hit, id, from: sel ? { ...sel.p } : this.world(p) };
   }
 
   move(e) {
     if (!this.touch.has(e.pointerId)) return;
-    const p = this.pos(e); this.touch.set(e.pointerId, p);
-    if (this.touch.size === 2 && this.pinch) {
-      const n = this.span();
-      this.view[4] += n.x - this.pinch.x; this.view[5] += n.y - this.pinch.y;
-      this.zoomAt(n, n.d / this.pinch.d); this.pinch = n; return;
-    }
+    const p = this.pos(e), t = e.timeStamp; this.touch.set(e.pointerId, p);
+    if (this.pinch) { if (this.touch.size === 2) this.zoom.follow(...this.touch.values(), t); return; }
     const d = this.drag; if (!d) return;
     const dx = p.x - d.start.x, dy = p.y - d.start.y;
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
-    if (!d.moved) { d.moved = true; if (this.scene.movable && d.id) this.cb.begin(d.id); }
-    if (this.scene.movable && d.id) {
+    if (!d.moved) { d.moved = true; if (d.id) this.cb.begin(d.id); else this.zoom.grab(p, null, t); }
+    if (d.id) {
       // Relativ rörelse: punkten följer fingret utan att gömmas under det.
-      const s = this.view[0]; this.showLoupe = !this.scene.grab;
+      const s = this.zoom.s; this.showLoupe = !this.scene.grab;
       this.cb.move(d.id, { x: d.from.x + dx / s, y: d.from.y + dy / s });
-    } else {
-      this.view[4] = d.view[4] + dx; this.view[5] = d.view[5] + dy; this.draw();
-    }
+    } else this.zoom.follow(p, null, t);
   }
 
   up(e) {
     if (!this.touch.delete(e.pointerId)) return;
-    const d = this.drag;
-    if (this.touch.size < 2) this.pinch = null;
-    if (d && !d.moved && !d.hit && e.type === 'pointerup' && this.scene.movable && d.id) {
-      this.cb.begin(d.id); this.cb.move(d.id, this.world(d.start)); this.cb.end?.(d.id);
-    } else if (d?.moved && this.scene.movable) this.cb.end?.(d.id);
-    this.drag = null; this.showLoupe = false; this.draw();
-  }
-
-  span() {
-    const [a, b] = [...this.touch.values()];
-    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+    const t = e.timeStamp;
+    if (this.pinch) {
+      if (this.touch.size > 1) return;
+      // Ett finger kvar efter nypet: det fortsätter att flytta bilden.
+      if (this.touch.size === 1) { const [p] = this.touch.values(); this.pinch = false; this.zoom.grab(p, null, t); this.drag = { start: p, moved: true, id: null, rest: true }; return; }
+    }
+    const d = this.drag; this.drag = null; this.showLoupe = false; this.pinch = false;
+    if (d && !d.moved && e.type === 'pointerup') {
+      if (d.id && !d.hit) { this.cb.begin(d.id); this.cb.move(d.id, this.world(d.start)); this.cb.end?.(d.id); }
+      else if (!d.id) {
+        const last = this.tapped; this.tapped = { t, p: d.start };
+        if (last && t - last.t < 320 && Math.hypot(last.p.x - d.start.x, last.p.y - d.start.y) < 36) { this.tapped = null; this.zoom.double(d.start); }
+      }
+    } else if (d?.moved && d.id) this.cb.end?.(d.id);
+    else if (d?.moved) { const p = this.pos(e); if (d.rest || !this.cb.flick?.(p.x - d.start.x, p.y - d.start.y)) this.zoom.release(t); }
+    this.draw();
   }
 
   paint(g, view) {
@@ -121,7 +124,7 @@ export class Stage {
     const { g, scene: s } = this;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.w, this.h);
     if (!s) return;
-    this.cb.moved(!!this.home && this.view.some((v, i) => Math.abs(v - this.home[i]) > (i < 4 ? 1e-3 : 2)));
+    this.cb.moved?.(this.zoom.away);
     this.paint(g, this.view);
     s.overlay?.(g, this.view);
     const pen = makePen(g);
