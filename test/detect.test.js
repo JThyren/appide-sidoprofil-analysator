@@ -30,7 +30,7 @@ for (const dir of [1, -1]) for (const noise of [0, 40]) test(`hittar konturpunkt
   }
   assert.ok(!r.found.includes('co') && !r.found.includes('ch') && !r.found.includes('go'));
   // Hakans rundning och halsvinkeln är mjuka hörn, så kravet är lösare.
-  for (const [id, x, y] of [['me', 84, 95], ['c', 46, 113]]) {
+  for (const [id, x, y] of [['me', 84, 95], ['c', 46, 113], ['sub', 66, 102], ['nk', 44, 132]]) {
     assert.ok(r.found.includes(id), id);
     const mm = Math.hypot((dir * (r.pts[id].x - por.x)) / k - x, (r.pts[id].y - por.y) / k - y); assert.ok(mm < 6, `${id}: ${mm.toFixed(1)} mm`);
   }

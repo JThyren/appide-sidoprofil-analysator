@@ -84,8 +84,9 @@ export function measure(p, dir, mmPerPx) {
 }
 
 // Käkvinkel och hals. ramus: punkten uppe vid örat som käkens bakkant räknas från.
+// neck: vinkeln mellan hakans undersida och halsens framkant. Mindre är skarpare.
 export function measureJaw(p, ramus, mmPerPx) {
-  return { gonial: angleAt(p.go, ramus, p.me), throat: hyp(p.me.x - p.c.x, p.me.y - p.c.y) * mmPerPx };
+  return { gonial: angleAt(p.go, ramus, p.me), throat: hyp(p.me.x - p.c.x, p.me.y - p.c.y) * mmPerPx, ...(p.nk && { neck: angleAt(p.c, p.me, p.nk) }) };
 }
 
 // Näsryggens buktning: + är en puckel utanför linjen näsrot–tipp, − en svacka.

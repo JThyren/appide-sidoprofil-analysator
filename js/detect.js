@@ -18,7 +18,7 @@ export const TEMPLATE = {
   n: [1.23, -0.33], rh: [1.38, -0.06], st: [1.49, 0.15], pn: [1.55, 0.27], it: [1.53, 0.33], cm: [1.45, 0.36], sn: [1.33, 0.39], al: [1.2, 0.27],
   ls: [1.35, 0.57], li: [1.31, 0.74], sm: [1.23, 0.86], pog: [1.25, 1.03],
   co: [1.08, -0.24], ch: [1.06, 0.06],
-  me: [1.1, 1.22], c: [0.62, 1.5], go: [0.22, 0.86],
+  me: [1.1, 1.22], sub: [0.87, 1.37], c: [0.62, 1.5], nk: [0.57, 1.76], go: [0.22, 0.86],
 };
 
 export function templatePoints(por, or, dir) {
@@ -177,7 +177,7 @@ export function traceContour(img, por, or, dir, model = colourModel(img, por, or
   return seam(model, { y0, y1, u0, u1, jump: (r) => (r < calm ? [3, 1.2] : [wide, 0.45]) });
 }
 
-// Från haktippen ned över hakans undersida till halsen. Ger punkterna me och c, eller null.
+// Från haktippen ned över hakans undersida till halsen. Ger punkterna me, sub, c och nk, eller null.
 export function traceNeck(model, por, pog, dir) {
   const { L, H } = model, y0 = Math.round(pog.y), start = dir * (pog.x - por.x);
   const y1 = Math.min(H - 1, Math.round(por.y + 2.1 * L)), u0 = Math.round(0.1 * L), u1 = Math.min(model.u1, Math.round(start + 0.35 * L));
@@ -205,7 +205,13 @@ export function traceNeck(model, por, pog, dir) {
   const run = f[me] - f[c], drop = (c - me) / L;
   if (cd < 0.07 * L || run < 0.2 * L || run > 1.1 * L || drop > 0.6 || c > N - 0.08 * L) return null;
   const at = (r) => ({ x: por.x + dir * f[r], y: y0 + r });
-  return { me: at(me), c: at(c), line: Array.from(f, (_, r) => at(r)) };
+  // Mitt under hakan: där huden hänger mest, annars mitt emellan. Halsens framkant: en bit ned.
+  const dx = f[c] - f[me], dy = c - me, D = Math.hypot(dx, dy) || 1; let sub = me, top = -Infinity;
+  for (let r = me; r <= c; r++) {
+    const t = ((f[r] - f[me]) * dx + (r - me) * dy) / (D * D), out = ((r - me) * -dx + (f[r] - f[me]) * dy) / D, v = out - 0.25 * D * Math.abs(t - 0.5);
+    if (t > 0.3 && t < 0.7 && v > top) { top = v; sub = r; }
+  }
+  return { me: at(me), sub: at(sub > me ? sub : Math.round((me + c) / 2)), c: at(c), nk: at(Math.min(N - 1, Math.round(c + 0.25 * L))), line: Array.from(f, (_, r) => at(r)) };
 }
 
 const smooth = (a, s) => {
@@ -346,11 +352,12 @@ export function detect(img, por, or) {
   const { me, c, go } = lm.pts, tpl = TEMPLATE;
   if (neck) {
     contour.push(...neck.line);
-    lm.pts.me = neck.me; lm.pts.c = neck.c; lm.found.push('me', 'c');
+    for (const k of ['me', 'sub', 'c', 'nk']) { lm.pts[k] = neck[k]; lm.found.push(k); }
   } else {
     // Mallens hals, men upphängd i den haka som hittades.
     const dx = lm.pts.pog.x - (por.x + dir * tpl.pog[0] * con.L), dy = lm.pts.pog.y - (por.y + tpl.pog[1] * con.L);
     lm.pts.me = { x: me.x + dx, y: me.y + dy }; lm.pts.c = { x: c.x + dx * 0.5, y: c.y + dy };
+    lm.pts.sub = { x: (lm.pts.me.x + lm.pts.c.x) / 2, y: (lm.pts.me.y + lm.pts.c.y) / 2 }; lm.pts.nk = { x: lm.pts.nk.x + dx * 0.5, y: lm.pts.nk.y + dy };
   }
   lm.pts.go = { x: go.x, y: por.y + 0.68 * (lm.pts.me.y - por.y) };
   // Kvaliteten avgörs av de otydligaste delarna mellan näsrot och haka, inte av snittet.

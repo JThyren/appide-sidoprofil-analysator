@@ -23,8 +23,8 @@ export const wrap = (d, s, w, size, bold) => {
 const refText = (r) => (r.ref ? `${fmtRef(r.ref[0])} till ${fmtRef(r.ref[1])}${r.unit.trim() === '°' ? '°' : ''}` : '');
 const fmtRef = (v) => (v < 0 ? `−${-v}` : String(v));
 const plusMinus = (err) => `± ${Math.max(1, Math.round(err))}`;
-const isAngle = (key) => key === 'nla' || key === 'gonial';
-const unitOf = (key) => (isAngle(key) ? '°' : ' mm');
+const isAngle = (key) => ['nla', 'gonial', 'neck'].includes(key);
+export const unitOf = (key) => (isAngle(key) ? '°' : ' mm');
 // Avstånd skrivs utan tecken, lägen mot en linje med.
 const numText = (key, v) => (isAngle(key) || ['throat', 'sag', 'fold'].includes(key) ? plain(v) : fmt(v));
 export const valueText = (r) => `${numText(r.key, r.value)} ${plusMinus(r.err)}${r.unit}`;

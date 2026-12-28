@@ -5,7 +5,7 @@ import {
   apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, measureJaw, measureNose, faceLengthPx, REF,
 } from './geometry.js';
 import { detect } from './detect.js';
-import { makeField, makeMorpher, morphPoints, toPx, moves, CONTROLS, START } from './morph.js';
+import { makeField, makeMorpher, morphPoints, toPx, moves, CONTROLS, START, share } from './morph.js';
 import { Stage } from './stage.js';
 import { drawLines, drawInfo, makePen, COLORS, fmt, plain } from './overlay.js';
 import { compareSclera, complete, LEVEL_MAX } from './sclera.js';
@@ -17,7 +17,7 @@ import { SIDE, SIDES, other, moved, sameAmt, diffSides } from './sides.js';
 import { focal35 } from './exif.js';
 import { demoPhoto, drawHead, DEMO_TRUTH } from './demo.js';
 import { cameraPossible, openCamera } from './camera.js';
-import { layoutCard, valueText, refText, diffText, oneText, stepText, amtText, changeRows, SAME, PHOTO, PAIR } from './card.js';
+import { layoutCard, valueText, refText, diffText, oneText, stepText, amtText, unitOf, changeRows, SAME, PHOTO, PAIR } from './card.js';
 import { pdfDoc, canvasDoc } from './pdf.js';
 import { createScan, isScan, lineChips, SCAN_STEPS } from './scan.js';
 import { can3D } from './view3d.js';
@@ -140,16 +140,25 @@ function result(q = P) {
 }
 
 // Utsnitt runt ansiktet, med plats för siffror framför profilen.
-// Bara näsan, från näsrot till överläpp. Punkterna där sitter för tätt för att träffas i hela profilen.
+// Närbilder. Punkterna på näsan sitter för tätt för att träffas i hela profilen, och halsen syns knappt där.
 const NOSE_IDS = ['n', 'rh', 'st', 'pn', 'it', 'cm', 'sn', 'al'];
 function noseRect(p) {
   const U = faceLengthPx(p), xs = NOSE_IDS.map((k) => p[k].x), x0 = Math.min(...xs) - 0.12 * U, x1 = Math.max(...xs) + 0.12 * U, y0 = p.n.y - 0.12 * U;
   return { x: x0, y: y0, w: x1 - x0, h: p.ls.y + 0.04 * U - y0 };
 }
-const isNear = () => (step === 'morph' ? S.near && S.tab === 'nose' : step === 'points' && S.nearPts);
+// Från underläppen ned över halsen.
+const NECK_IDS = ['pog', 'me', 'sub', 'c', 'nk'];
+function neckRect(p, f) {
+  const U = faceLengthPx(p), d = f.dir, back = Math.min(d * p.c.x, d * p.nk.x) - 0.22 * U, front = Math.max(d * p.li.x, d * p.pog.x) + 0.2 * U, y = p.ls.y - 0.04 * U;
+  return { x: d > 0 ? back : -front, y, w: front - back, h: p.nk.y + 0.06 * U - y };
+}
+const groupOf = (id) => (NOSE_IDS.includes(id) ? 'nose' : NECK_IDS.includes(id) ? 'neck' : '');
+const TAB_NEAR = { nose: 'nose', lower: 'neck', chin: 'neck' };
+// Vilken närbild som visas just nu: 'nose', 'neck' eller ''.
+const isNear = () => (step === 'morph' ? (S.near && TAB_NEAR[S.tab]) || '' : step === 'points' ? S.nearPts || '' : '');
 function faceRect(p, f, pad = 0) {
   const U = faceLengthPx(p), back = f.dir * f.por.x - 0.12 * f.L - pad * U, front = f.dir * p.pn.x + (0.46 + pad) * U;
-  const y = p.n.y - (0.42 + pad) * U, y1 = Math.max(p.pog.y + (0.33 + pad) * U, Math.min(p.c.y + (0.1 + pad) * U, p.pog.y + 0.6 * U));
+  const y = p.n.y - (0.42 + pad) * U, y1 = Math.max(p.pog.y + (0.33 + pad) * U, Math.min(p.c.y + (0.1 + pad) * U, p.pog.y + 0.6 * U), step === 'points' ? Math.min(p.nk.y + 0.08 * U, p.pog.y + 0.75 * U) : 0);
   return { x: f.dir > 0 ? back : -front, y, w: front - back, h: y1 - y };
 }
 
@@ -177,6 +186,7 @@ function undo() {
   render();
 }
 
+const FOLLOW = { c: { nk: 1, sub: 0.5 }, me: { sub: 0.5 }, sn: { al: 1 } };
 function placePoint(id, w) {
   if (step === 'sclera') { P.eye.pts[P.eye.shot][id] = { x: w.x, y: w.y }; return; }
   if (step === 'level') {
@@ -184,7 +194,10 @@ function placePoint(id, w) {
     P.calib[id] = { x: Math.max(0, Math.min(P.src.width, q.x)), y: Math.max(0, Math.min(P.src.height, q.y)) };
     P.set[id] = true;
   } else {
-    P.pts[id] = apply(invert(scene.m), w);
+    const was = P.pts[id], to = apply(invert(scene.m), w);
+    P.pts[id] = to;
+    // Punkter som inte är satta för hand följer med den de hänger ihop med.
+    for (const [k, part] of Object.entries(FOLLOW[id] || {})) if (!P.touched.has(k)) P.pts[k] = { x: P.pts[k].x + part * (to.x - was.x), y: P.pts[k].y + part * (to.y - was.y) };
     P.touched.add(id); P.ok.add(id); P.soft[id] = false;
   }
 }
@@ -250,7 +263,7 @@ function buildScene() {
   }
   // Testa
   const M = prepMorph(), a = result(), amt = morphPx(P, a), T = M.field.resolve(amt), on = T.any && !holding, p = on ? morphPoints(M.field, amt, M.p) : M.p;
-  const grips = S.tab === 'nose' && S.marks && !holding ? Object.keys(M.field.pull).map((id) => ({ id, p: p[id] })) : [];
+  const sliders = MORPH_TABS[S.tab].sliders, grips = S.marks && !holding ? Object.keys(M.field.pull).filter((id) => Object.keys(M.field.pull[id]).every((k) => k in sliders)).map((id) => ({ id, p: p[id] })) : [];
   return {
     image: on ? M.m.render(amt) : M.base, m: [1, 0, 0, 1, 0, 0], points: grips, movable: grips.length > 0, grab: isNear() ? 4 : 2.5, selected: S.pull,
     overlay(g, view) {
@@ -271,7 +284,7 @@ function buildScene() {
     },
   };
 }
-const MORPH_DOTS = { nose: ['sn', 'al'], upper: ['pn', 'sn', 'ls'], lower: ['li', 'sm', 'pog', 'me'], chin: ['li', 'sm', 'pog', 'me', 'c'], implants: ['ch', 'go', 'me'] };
+const MORPH_DOTS = { nose: ['sn', 'al'], upper: ['pn', 'sn', 'ls'], lower: ['li', 'sm', 'pog', 'me', 'sub', 'c', 'nk'], chin: ['li', 'me', 'nk'], implants: ['ch', 'go', 'me'] };
 
 // Dra i en punkt på näsan: draget räknas om till reglagen som punkten lyder.
 let pull = null;
@@ -284,7 +297,7 @@ const setPull = (k, v) => { const [min, max, by] = CONTROLS[k]; P.amt[k] = Math.
 function pullTo(id, w) {
   if (pull?.id !== id) return;
   const { field } = prepMorph(), f = field.dir * (w.x - pull.at.x) * pull.mm, y = (w.y - pull.at.y) * pull.mm;
-  for (const [k, [df, dy]] of Object.entries(field.pull[id])) setPull(k, pull.amt[k] + f * df + y * dy);
+  for (const [k, [df, dy]] of Object.entries(field.pull[id])) { const was = pull.amt[k], v = was * share(k, was) + f * df + y * dy; setPull(k, v / share(k, v)); }
 }
 function stepPull(id, dx, dy) {
   const { field } = prepMorph();
@@ -329,7 +342,7 @@ function render(light = false) {
   if (!P) return;
   if (light) { if (!frameReq) frameReq = requestAnimationFrame(() => { frameReq = 0; render(); }); return; }
   $('undo').hidden = !P.undo.length || !(['level', 'points', 'sclera'].includes(step));
-  $('compare').hidden = step !== 'morph';
+  $('compare').hidden = step !== 'morph'; $('pane').classList.toggle('left', ['points', 'analysis', 'morph'].includes(step) && dirOf(P.calib.por, P.calib.or) < 0);
   if (step === 'morph') drawTools('');
   document.body.toggleAttribute('data-noimg', step === 'sclera' && !P.eye.src[P.eye.shot]);
   drawToggle();
@@ -426,7 +439,7 @@ function panelLevel() {
 const listed = (ids) => ids.map((id) => POINTS[id].name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' och $1');
 // Väljs punkten i listan zoomar bilden till näsan, eller tillbaka till hela profilen.
 function pickPoint(id) {
-  const near = NOSE_IDS.includes(id), turn = near !== !!S.nearPts;
+  const near = groupOf(id), turn = near !== (S.nearPts || '');
   P.psel = id; S.nearPts = near; if (turn) fitStage(); render();
 }
 function panelPoints() {
@@ -552,7 +565,7 @@ function panelMorph() {
   $('morph-loose').hidden = !loose.length;
   if (loose.length) $('morph-loose').replaceChildren(
     el('p', { textContent: `Punkter som bara är uppskattade: ${listed(loose)}. Sätt dem först, annars hamnar förändringen fel.` }),
-    el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { P.psel = loose[0]; S.nearPts = NOSE_IDS.includes(loose[0]); go('points'); } }));
+    el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { P.psel = loose[0]; S.nearPts = groupOf(loose[0]); go('points'); } }));
   $('morph-notes').replaceChildren(...tab.notes.map((t) => el('p', { textContent: t })));
   $('copy').hidden = !o; if (!o) return;
   $('copy').disabled = sameAmt(P.amt, o.amt);
@@ -578,10 +591,10 @@ const shotFoot = (rows, own) => [
   ...(rows.some((r) => r.ref) ? [REF_NOTE] : []), ...(own === false ? ['Skala: schablon, 117 mm mellan näsrot och haktipp. Måtten kan slå fel med cirka 10 %.'] : []),
 ];
 // Bilden sparas som den ser ut i steget Testa, med eller utan punkter och linjer.
-const SHOT_KEYS = [...new Set([...Object.values(LINE_KEYS).flat(), 'tip', 'hump', 'blSn', 'fold', 'gonial', 'throat', 'sag'])];
+const SHOT_KEYS = [...new Set([...Object.values(LINE_KEYS).flat(), 'tip', 'hump', 'blSn', 'fold', 'gonial', 'neck', 'throat', 'sag'])];
 function bigPhoto(side) {
   const q = S.sides[side], a = result(q), { from, after } = morphed(q, a), lines = morphLines(a), look = { marks: S.marks, lines, k: 1 };
-  const measures = SHOT_KEYS.filter((k) => k in from).map((k) => { const u = k === 'nla' || k === 'gonial' ? '°' : ' mm', d = Math.round(after[k]) - Math.round(from[k]); return { key: k, name: MORPH_LABELS[k] || lineLabel(k), from: oneText(k, from[k]), to: oneText(k, after[k]), d, diff: `${fmt(d)}${u}`, ref: REF[k] ? refText({ ref: REF[k], unit: u }) : '' }; }).filter((r) => r.d);
+  const measures = SHOT_KEYS.filter((k) => k in from).map((k) => { const u = unitOf(k), d = Math.round(after[k]) - Math.round(from[k]); return { key: k, name: MORPH_LABELS[k] || lineLabel(k), from: oneText(k, from[k]), to: oneText(k, after[k]), d, diff: `${fmt(d)}${u}`, ref: REF[k] ? refText({ ref: REF[k], unit: u }) : '' }; }).filter((r) => r.d);
   return openShot({
     title: `${SIDE[side].name} sida med ändringar`, date: shotDate(S.demo), measures, foot: shotFoot(measures, a.scaleKnown), changes: changeRows([q]).map(([name, [text]]) => [name, text]),
     image: tile(q, BIG, SCALE, true, { ...look, values: lines.size === 1 }), original: tile(q, SMALL, SCALE, false, { ...look, k: 0.5 }),
@@ -590,7 +603,7 @@ function bigPhoto(side) {
 function pickLine(k, on) { if (on) { S.linesOn = true; S.info = k; } else if (S.info === k) S.info = ''; }
 // n: '' för fotona och '3' för 3D-läget.
 function drawTools(n) {
-  if (!n) { $('show-near').hidden = S.tab !== 'nose'; $('show-near').textContent = S.near ? 'Hela profilen' : 'Närbild'; }
+  if (!n) { $('show-near').hidden = !TAB_NEAR[S.tab]; $('show-near').textContent = S.near ? 'Hela profilen' : 'Närbild'; }
   $(`show-marks${n}`).textContent = S.marks ? 'Dölj punkter' : 'Visa punkter';
   $(`show-lines${n}`).textContent = S.linesOn && S.lines.size ? 'Dölj linjer' : 'Visa linjer';
 }
@@ -737,7 +750,7 @@ function enter(turn = false) {
     if (step === 'both' || (step === 'card' && onCard().photos)) have().forEach((s) => findPoints(S.sides[s]));
     turn ||= step === 'points' && !P.seen.has(step);
     P.seen.add(step);
-    S.nearPts &&= step === 'points' && !turn && NOSE_IDS.includes(P.psel);
+    S.nearPts = S.nearPts && step === 'points' && !turn ? groupOf(P.psel) : '';
   }
   render(); drawSteps(); if (P) fitStage();
   if (turn && P) swing();
@@ -758,7 +771,7 @@ function fitStage() {
       const L = Math.hypot(or.x - por.x, or.y - por.y);
       stage.fit({ x: or.x - 0.25 * L, y: or.y - 0.44 * L, w: 0.5 * L, h: 0.46 * L });
     } else stage.fit({ x: 0, y: 0, w: src.width, h: src.height });
-  } else if (['points', 'analysis', 'morph'].includes(step)) { const f = frame(), p = mapPts(f.m); stage.fit(isNear() ? noseRect(p) : faceRect(p, f, step === 'points' ? -0.06 : 0)); }
+  } else if (['points', 'analysis', 'morph'].includes(step)) { const f = frame(), p = mapPts(f.m); const near = isNear(); stage.fit(near === 'nose' ? noseRect(p) : near ? neckRect(p, f) : faceRect(p, f, step === 'points' ? -0.06 : 0)); }
 }
 
 // Visa att bilden rätas upp, i stället för att bara byta den.

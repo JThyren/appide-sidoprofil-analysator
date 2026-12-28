@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeField, morphPoints, toPx, moves, CONTROLS, START, RATIO } from '../js/morph.js';
+import { makeField, morphPoints, toPx, moves, CONTROLS, START, RATIO, share } from '../js/morph.js';
 import { faceLengthPx, measureJaw, measureNose, measure } from '../js/geometry.js';
 import { DEMO_TRUTH } from '../js/demo.js';
 import { MORPH_TABS, MORPH_ROWS, MORPH_LABELS, MORPH_SHORT, POINTS } from '../js/text.js';
@@ -30,13 +30,14 @@ test('näsan flyttas för sig: tippen följer helt, näsrot, näsbas, läppar oc
   for (const mm of [-6, 6]) { near(shift({ nose: mm }, 'pn')[0], mm, 0.01); near(shift({ nose: mm }, 'pn')[1], 0); still({ nose: mm }, ['n', 'sn', 'ls', 'li', 'pog', 'co', 'ch', 'go']); }
 });
 
-test('näsans delar flyttas var för sig, och draget i en punkt motsvarar reglaget', () => {
+test('näsans, hakans och halsens delar flyttas var för sig, och draget i en punkt motsvarar reglaget', () => {
   const fixed = ['sn', 'al', 'ls', 'li', 'pog', 'co', 'ch', 'go'];
-  const others = { root: ['rh', 'st', 'pn', 'it', 'cm'], hump: ['n', 'pn', 'it', 'cm'], supra: ['n', 'rh', 'pn', 'it', 'cm'], lobe: ['n', 'rh', 'st', 'pn', 'cm'], colum: ['n', 'rh', 'st', 'pn'], tipV: ['n', 'rh'], nose: ['n'] };
-  const near1 = { root: ['rh'], colum: ['pn'] }; // grannar som får följa med en aning
+  const others = { root: ['rh', 'st', 'pn', 'it', 'cm'], hump: ['n', 'pn', 'it', 'cm'], supra: ['n', 'rh', 'pn', 'it', 'cm'], lobe: ['n', 'rh', 'st', 'pn', 'cm'], colum: ['n', 'rh', 'st', 'pn'], tipV: ['n', 'rh'], nose: ['n'],
+    chin: ['n', 'pn', 'c', 'nk'], chinV: ['n', 'pn', 'c', 'nk'], fold: ['me', 'c', 'nk', 'pn'], under: ['me', 'c', 'nk', 'sm', 'pn'], neckB: ['me', 'sub', 'pn'], neckV: ['me', 'sub', 'pn'] };
+  const near1 = { root: ['rh'], colum: ['pn'], chin: ['pog'], chinV: ['pog'], under: ['sm'], neckB: ['sub'], neckV: ['sub'] }; // grannar som får följa med en aning
   for (const [id, pulls] of Object.entries(F.pull)) for (const [k, [f, y]] of Object.entries(pulls)) for (const v of CONTROLS[k].slice(0, 2)) {
-    const d = shift({ [k]: v }, id); near(d[0] * f + d[1] * y, v, 0.02, `${k} i ${id}`);
-    for (const o of [...fixed, ...others[k].filter((o) => !near1[k]?.includes(o))]) near(Math.hypot(...shift({ [k]: v }, o)), 0, 0.01, `${k} flyttar ${o}:`);
+    const d = shift({ [k]: v }, id); near(d[0] * f + d[1] * y, v * share(k, v), 0.05, `${k} i ${id}`);
+    for (const o of [...fixed, ...others[k]].filter((o) => !near1[k]?.includes(o))) near(Math.hypot(...shift({ [k]: v }, o)), 0, 0.01, `${k} flyttar ${o}:`);
   }
   const nose = (amt) => { const p = morphPoints(F, amt, pts); return { ...measureNose(p, 1, 1), nla: measure(p, 1, 1).nla }; }, was = nose({});
   near(nose({ hump: 3 }).hump - was.hump, 3, 0.02); near(nose({ hump: -3 }).hump - was.hump, -3, 0.02);
@@ -65,11 +66,32 @@ test('näsor med annan form viker sig inte heller: puckel, platt, lång, uppåt 
   }
 });
 
+test('halsar med annan form viker sig inte: kort, lång, rundad, bakåtlutad och framåtlutad', () => {
+  const shapes = {
+    kort: { sm: [87.5, 67], pog: [86, 80], me: [77.5, 93.5], sub: [67, 102], c: [57, 113], nk: [50.5, 132] }, mycketKort: { pog: [80, 80], sm: [84, 67], me: [72, 92], sub: [65, 103], c: [58, 116], nk: [54, 136] },
+    lång: { me: [86, 97], sub: [62, 103], c: [36, 108], nk: [32, 128] }, hängande: { me: [84, 95], sub: [70, 114], c: [50, 124], nk: [44, 144] }, framåt: { c: [48, 112], nk: [56, 132] }, bakåt: { c: [44, 116], nk: [28, 134] },
+  }, keys = ['jaw', 'rot', 'lipL', ...Object.keys(MORPH_TABS.chin.sliders)], e = 0.05;
+  let seed = 5; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const cases = keys.flatMap((k) => CONTROLS[k].slice(0, 2).map((v) => ({ [k]: v })));
+  for (let i = 0; i < 40; i++) cases.push(Object.fromEntries(keys.map((k) => [k, CONTROLS[k][rnd() < 0.5 ? 0 : 1]])));
+  let least = 1;
+  for (const [name, o] of Object.entries(shapes)) {
+    const q = { ...pts, ...Object.fromEntries(Object.entries(o).map(([k, [x, y]]) => [k, { x, y }])) }, G = makeField(q, por, 1, faceLengthPx(q));
+    for (const amt of cases) {
+      const T = G.resolve(amt);
+      for (let y = 40; y < 185; y += 2.5) for (let x = -20; x < 150; x += 2.5) {
+        const o = T.map(x, y), a = T.map(x + e, y), b = T.map(x, y + e), det = ((a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)) / (e * e); least = Math.min(least, det);
+        assert.ok(det > 0.02, `${name}: vikning vid ${x},${y}: ${det.toFixed(3)} ${JSON.stringify(amt)}`);
+      }
+    }
+  }
+});
+
 test('underkäken är isolerad: hakan följer helt, läppen till hälften, käkvinkel och överkäke står still', () => {
   for (const mm of [-8, 8]) {
     const amt = { jaw: mm, tight: 0 };
     for (const id of ['sm', 'pog', 'me']) near(shift(amt, id)[0], mm, 0.05, id);
-    near(shift(amt, 'li')[0], mm * RATIO.lowerLip, 0.01); near(shift(amt, 'c')[0], mm * RATIO.neck, 0.25);
+    near(shift(amt, 'li')[0], mm * RATIO.lowerLip, 0.01); near(Math.hypot(...shift(amt, 'c')), 0, 0.01, 'halsvinkeln'); near(Math.hypot(...shift(amt, 'nk')), 0, 0.01, 'halsen');
     still(amt, ['n', 'pn', 'cm', 'sn', 'ls', 'co', 'ch', 'go']);
   }
 });
@@ -81,6 +103,20 @@ test('hakan, läpparna och vecket går att flytta var för sig', () => {
   near(shift({ lipL: 3 }, 'li')[0], 3); still({ lipL: 3 }, ['ls', 'sn', 'sm', 'pog', 'me', 'go']);
   near(shift({ lipU: 3 }, 'ls')[0], 3); still({ lipU: 3 }, ['sn', 'pn', 'li', 'sm', 'pog']);
   near(shift({ fold: 3 }, 'sm')[0], -3); still({ fold: 3 }, ['li', 'ls', 'pog', 'me']);
+});
+
+test('halsen står still när underkäken går framåt, och vinkeln under hakan blir skarpare', () => {
+  // Även med kort och rundad hals, där hakan ligger nära halsvinkeln.
+  const short = { ...pts, sm: { x: 87.5, y: 67 }, pog: { x: 86, y: 80 }, me: { x: 77.5, y: 93.5 }, sub: { x: 67, y: 102 }, c: { x: 57, y: 113 }, nk: { x: 50.5, y: 132 } };
+  for (const [p, neck] of [[pts, [[43, 126], [41, 142], [42.5, 162]]], [short, [[54, 119], [51.5, 128], [50, 142], [50, 162]]]]) {
+    const G = makeField(p, por, 1, faceLengthPx(p)), angle = (amt) => measureJaw(morphPoints(G, amt, p), por, 1).neck;
+    for (const amt of [{ jaw: 12 }, { rot: 8 }, { jaw: 12, rot: 8 }, { chin: 10 }, { jaw: -10 }, { rot: -8 }]) {
+      const T = G.resolve({ ...amt, tight: 0 });
+      for (const [x, y] of [...neck, [p.c.x, p.c.y]]) { const q = T.map(x, y); assert.ok(Math.hypot(q.x - x, q.y - y) < (amt.jaw < 0 || amt.rot < 0 ? 1.5 : 0.3), `${JSON.stringify(amt)} flyttar halsen vid ${x},${y}: ${(q.x - x).toFixed(2)}, ${(q.y - y).toFixed(2)}`); }
+    }
+    assert.ok(angle({ jaw: 12 }) < angle({}) - 4, 'skarpare framåt'); assert.ok(angle({ jaw: -8 }) > angle({}) + 3, 'öppnare bakåt');
+    assert.ok(angle({ jaw: 12, neckB: 6, neckV: 4 }) < angle({ jaw: 12 }) - 5, 'reglaget skärper vinkeln');
+  }
 });
 
 test('vridning svänger hakan framåt medan läpparna nästan står still', () => {
@@ -109,7 +145,7 @@ test('huden under hakan stramas framåt, blir lösare bakåt och kan stängas av
 
 test('vänsterprofil ger samma sak spegelvänt', () => {
   const m = (p) => ({ x: -p.x, y: p.y }), M = Object.fromEntries(Object.entries(pts).map(([k, p]) => [k, m(p)]));
-  const G = makeField(M, m(por), -1, U, sagging.map(m)), amt = { maxilla: 5, jaw: 7, rot: -4, chin: 3, chinV: 2, cheek: 3, angleV: 6, angleB: 2, nose: -3, tipV: 4, hump: -2, supra: 1, lobe: 1, colum: -1, root: 2 };
+  const G = makeField(M, m(por), -1, U, sagging.map(m)), amt = { maxilla: 5, jaw: 7, rot: -4, chin: 3, chinV: 2, cheek: 3, angleV: 6, angleB: 2, neckB: 5, neckV: 3, under: -2, nose: -3, tipV: 4, hump: -2, supra: 1, lobe: 1, colum: -1, root: 2 };
   const a = morphPoints(F, amt, pts), b = morphPoints(G, amt, M);
   for (const k in a) { near(a[k].x, -b[k].x, 1e-6, k); near(a[k].y, b[k].y, 1e-6, k); }
   near(F.resolve(amt).gain(80, 2), G.resolve(amt).gain(-80, 2));

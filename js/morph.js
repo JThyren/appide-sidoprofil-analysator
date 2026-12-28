@@ -13,6 +13,7 @@ export const CONTROLS = {
   lobe: [-2, 2, 0.5, ' mm'], colum: [-3, 3, 0.5, ' mm'], root: [-4, 4, 0.5, ' mm'], maxilla: [-4, 10, 0.5, ' mm'], lipU: [-6, 6, 0.5, ' mm'],
   jaw: [-10, 12, 0.5, ' mm'], rot: [-8, 8, 0.5, '°'], lipL: [-5, 5, 0.5, ' mm'],
   chin: [-6, 10, 0.5, ' mm'], chinV: [-6, 6, 0.5, ' mm'], fold: [-4, 4, 0.5, ' mm'], tight: [0, 100, 5, ' %'],
+  neckB: [-6, 10, 0.5, ' mm'], neckV: [-6, 8, 0.5, ' mm'], under: [-6, 5, 0.5, ' mm'],
   cheek: [0, 6, 0.5, ' mm'], angleV: [0, 10, 0.5, ' mm'], angleB: [0, 6, 0.5, ' mm'],
 };
 export const START = Object.fromEntries(Object.keys(CONTROLS).map((k) => [k, k === 'tight' ? 60 : 0]));
@@ -20,7 +21,7 @@ export const moves = (amt) => Object.keys(CONTROLS).filter((k) => k !== 'tight' 
 
 export const RATIO = {
   tip: 0.3, tipUp: 0.1, base: 0.55, lip: 0.65, // överkäken framåt
-  lowerLip: 0.55, neck: 0.1, // underkäken; hakveck och haka följer 1:1
+  lowerLip: 0.55, // underkäken; hakveck och haka följer 1:1, halsvinkeln och halsen inte alls
   chinFwd: 0.9, chinBack: 0.55, chinV: 0.9, // hakplastik
   cheek: 0.85, angle: 0.65, // implantat
 };
@@ -49,12 +50,15 @@ function sagOf(contour, me, c, dir, U) {
   return hits < 3 ? guess : { h: Math.min(h, 0.1 * U), t: h > 0.01 * U ? clamp(t, 0.35, 0.65) : 0.5 };
 }
 
+// Hur mycket av reglaget som syns på huden, och hur ett drag i punkten räknas om till reglaget.
+export const share = (k, v) => (k === 'chin' ? (v > 0 ? RATIO.chinFwd : RATIO.chinBack) : k === 'chinV' ? RATIO.chinV : 1);
+
 // p: punkter i vågrätt läge (px). por: öronpunkten. U: näsrot–haktipp i px.
 // contour: profilens kontur ned över halsen, om den finns.
 export function makeField(p, por, dir, U, contour = null) {
   const P = {};
   for (const k in p) P[k] = { f: dir * p[k].x, y: p[k].y }; // f = framåt
-  const { n, rh, st, pn, it, cm, sn, al, ls, li, sm, pog, me, c, go, co, ch } = P;
+  const { n, rh, st, pn, it, cm, sn, al, ls, li, sm, pog, me, sub, c, nk, go, co, ch } = P;
 
   const front = Math.max(ls.f, li.f, pog.f) + 0.13 * U;
   const ahead = (f) => 1 - S(front, front + 0.4 * U, f);
@@ -63,17 +67,25 @@ export function makeField(p, por, dir, U, contour = null) {
   const atLips = (f) => S(ls.f - 0.36 * U, ls.f - 0.14 * U, f);
   const lower = (f, y) => lerp(S(ls.y - 0.08 * U, sm.y + 0.05 * U, y), S(ls.y, li.y, y), atLips(f));
 
+  // Halsens framkant från halsvinkeln och nedåt. Struphuvudet får sticka ut en aning.
+  const neckF = (y) => lerp(c.f, nk.f, clamp((y - c.y) / Math.max(nk.y - c.y, 0.05 * U), 0, 1.6)) + 0.05 * U * S(c.y, c.y + 0.1 * U, y);
+  // Under hakan börjar rörelsen vid halsvinkeln och är full vid front. Går hakan framåt (fwd)
+  // ligger även rundningen närmast halsen kvar, så att vinkeln blir skarpare i stället för att
+  // följa med. Bakåt behövs hela sträckan för att huden ska få plats.
+  const floor = (y, front, room, fwd) => {
+    const f0 = Math.min(c.f, front - room), f1 = fwd ? lerp(f0, front, 0.28) : f0;
+    return Math.min(f1 + Math.max(0, neckF(y) - f1) * S(c.y, c.y + 0.14 * U, y), Math.max(f1, front - 0.12 * U));
+  };
+
   // Hela underkäken: full rörelse från hakan bak till hörntandsområdet, noll vid käkvinkeln
-  // och nästan noll i halsvinkeln. Däremellan sträcks huden.
-  const plate = Math.min(sm.f, pog.f, me.f) - 0.04 * U;
-  const ramus = Math.min(go.f, plate - 0.2 * U), tn = 0.196; // S(tn) = RATIO.neck
-  const throat = Math.min((c.f - tn * plate) / (1 - tn), plate - 0.2 * U);
-  const body = (f, y) => S(lerp(ramus, throat, S(go.y, Math.max(c.y, go.y + 0.05 * U), y)), plate, f) * ahead(f) * below(y);
+  // och i halsen. Däremellan sträcks huden.
+  const plate = Math.min(sm.f, pog.f, me.f) - 0.04 * U, ramus = Math.min(go.f, plate - 0.2 * U);
+  const body = (f, y, fwd) => S(lerp(ramus, floor(y, plate, 0.2 * U, fwd), S(go.y, Math.max(c.y, go.y + 0.05 * U), y)), plate, f) * ahead(f) * below(y);
 
   // Bara hakan: snittet slutar framför kindtänderna. Hakvecket följer med en liten bit.
   const chinTop = Math.min(lerp(li.y, sm.y, 0.4), pog.y - 0.15 * U);
   const chinPlate = Math.min(sm.f, pog.f, me.f) - 0.02 * U;
-  const chinW = (f, y) => S(lerp(chinPlate - 0.26 * U, Math.min(c.f, chinPlate - 0.2 * U), S(me.y, Math.max(c.y, me.y + 0.05 * U), y)), chinPlate, f)
+  const chinW = (f, y, fwd) => S(lerp(chinPlate - 0.26 * U, floor(y, chinPlate, 0.2 * U, fwd), S(me.y, Math.max(c.y, me.y + 0.05 * U), y)), chinPlate, f)
     * S(chinTop, pog.y, y) * ahead(f) * below(y);
 
   // Överkäken: näsryggens övre del och ögat är orörda.
@@ -98,17 +110,25 @@ export function makeField(p, por, dir, U, contour = null) {
 
   const sag = sagOf(contour, me, c, dir, U);
   const D0 = Math.hypot(c.f - me.f, c.y - me.y) || 1, ex = (c.f - me.f) / D0, ey = (c.y - me.y) / D0;
-  const peak = Math.log(0.5) / Math.log(sag.t);
+  // Buktningen är störst vid punkten under hakan.
+  const subT = clamp(((sub.f - me.f) * ex + (sub.y - me.y) * ey) / D0, 0.35, 0.65), peak = Math.log(0.5) / Math.log(subT);
+  // Halsvinkeln: huden bakom och ovanför trycks ihop mjukt, framför och nedanför sträcks den.
+  const cR = { back: 0.28 * U, front: Math.min(0.18 * U, 0.9 * Math.max(me.f - c.f, 0.1 * U)), up: 0.26 * U, down: 0.34 * U };
 
   // Var och en: vilka reglage den lyder, var den börjar och slutar i höjdled, och själva flytten.
   const end = me.y + 0.46 * U;
   const FIELDS = [
     // Huden under hakan, vinkelrätt mot linjen haka–hals. a.skin räknas fram i resolve.
-    { on: ['skin'], top: Math.min(me.y, c.y) - 0.25 * U, bottom: Math.max(me.y, c.y) + 0.35 * U, run(q, a) {
+    // a.under är reglaget för samma ställe.
+    { on: ['skin', 'under'], top: Math.min(me.y, c.y) - 0.25 * U, bottom: Math.max(me.y, c.y) + 0.35 * U, run(q, a) {
       const x = q.f - me.f, y = q.y - me.y, t = (x * ex + y * ey) / D0;
       if (t <= 0 || t >= 1) return;
       const s = x * ey - y * ex, w = Math.sin(Math.PI * t ** peak) ** 2 * S(-0.2 * U, -0.01 * U, s) * (1 - S(sag.h + 0.03 * U, sag.h + 0.28 * U, s));
-      q.f += a.skin * w * ey; q.y -= a.skin * w * ex; // a.skin < 0 = inåt
+      const out = (a.skin + a.under) * w; q.f += out * ey; q.y -= out * ex; // minus = inåt
+    } },
+    { on: ['neckB', 'neckV'], top: c.y - cR.up, bottom: c.y + cR.down, run(q, a) {
+      const x = q.f - c.f, y = q.y - c.y, r = (x / (x < 0 ? cR.back : cR.front)) ** 2 + (y / (y < 0 ? cR.up : cR.down)) ** 2;
+      if (r < 1) { const w = (1 - r) ** 2; q.f -= a.neckB * w; q.y -= a.neckV * w; }
     } },
     { on: ['fold'], top: li.y, bottom: pog.y, run(q, a) {
       q.f -= a.fold * S(li.y, sm.y, q.y) * (1 - S(sm.y, pog.y, q.y)) * S(sm.f - 0.28 * U, sm.f - 0.06 * U, q.f) * ahead(q.f);
@@ -120,8 +140,9 @@ export function makeField(p, por, dir, U, contour = null) {
       q.f += a.lipU * S(sn.y, ls.y, q.y) * (1 - S(ls.y, li.y, q.y)) * S(ls.f - 0.42 * U, ls.f - 0.12 * U, q.f) * ahead(q.f);
     } },
     { on: ['chin', 'chinV'], top: chinTop, bottom: end, run(q, a) {
-      const w = chinW(q.f, q.y);
-      q.f += a.chin * (a.chin > 0 ? RATIO.chinFwd : RATIO.chinBack) * w; q.y += a.chinV * RATIO.chinV * w;
+      const { f, y } = q;
+      if (a.chin) q.f += a.chin * share('chin', a.chin) * chinW(f, y, a.chin > 0);
+      if (a.chinV) q.y += a.chinV * RATIO.chinV * chinW(f, y, true);
     } },
     // Implantat i käkvinkeln: följer käkens underkant framåt och bakkanten uppåt, avtagande.
     { on: ['angleV', 'angleB'], top: go.y - 0.32 * U, bottom: go.y + slope * 0.5 * U + 0.3 * U, run(q, a) {
@@ -134,11 +155,11 @@ export function makeField(p, por, dir, U, contour = null) {
         * S(lidY, Math.max(ch.y, lidY + 0.05 * U), q.y) * (1 - S(ch.y + 0.03 * U, ch.y + 0.32 * U, q.y));
     } },
     { on: ['jaw'], top: ls.y - 0.08 * U, bottom: end, run(q, a) {
-      q.f += a.jaw * body(q.f, q.y) * lower(q.f, q.y) * lerp(RATIO.lowerLip, 1, S(li.y, sm.y, q.y));
+      q.f += a.jaw * body(q.f, q.y, a.jaw > 0) * lower(q.f, q.y) * lerp(RATIO.lowerLip, 1, S(li.y, sm.y, q.y));
     } },
     // Vridning kring framtänderna: läpparna står nästan still, hakan svänger.
     { on: ['rot'], top: ls.y - 0.08 * U, bottom: end, run(q, a) {
-      const w = body(q.f, q.y) * lower(q.f, q.y), r = (a.rot * Math.PI) / 180, x = q.f - hinge.f, y = q.y - hinge.y;
+      const w = body(q.f, q.y, a.rot > 0) * lower(q.f, q.y), r = (a.rot * Math.PI) / 180, x = q.f - hinge.f, y = q.y - hinge.y;
       q.f += w * (x * (Math.cos(r) - 1) + y * Math.sin(r)); q.y += w * (y * (Math.cos(r) - 1) - x * Math.sin(r));
     } },
     // Näsans delar, var och en kring sin punkt. Näsbasen och näsvingens bakkant står still.
@@ -198,7 +219,7 @@ export function makeField(p, por, dir, U, contour = null) {
     return {
       any: run.length > 0,
       top: Math.min(...run.map((f) => f.top)), bottom: Math.max(...run.map((f) => f.bottom)),
-      sag: sag.h + a.skin,
+      sag: Math.max(0, sag.h + a.skin + a.under),
       map(x, y) { const q = go1(dir * x, y); return { x: dir * q.f, y: q.y }; },
       gain: lit.length ? (x, y) => {
         let g = 0;
@@ -210,8 +231,9 @@ export function makeField(p, por, dir, U, contour = null) {
       } : null,
     };
   }
-  // Vilka reglage en punkt på näsan lyder när man drar i den, och åt vilket håll: [framåt, nedåt].
-  const pull = { n: { root: [1, 0] }, rh: { hump: [nf, ny] }, st: { supra: [nf, ny] }, pn: { nose: [1, 0], tipV: [0, -1] }, it: { lobe: [0, 1] }, cm: { colum: [0, 1] } };
+  // Vilka reglage en punkt lyder när man drar i den, och åt vilket håll: [framåt, nedåt].
+  const pull = { n: { root: [1, 0] }, rh: { hump: [nf, ny] }, st: { supra: [nf, ny] }, pn: { nose: [1, 0], tipV: [0, -1] }, it: { lobe: [0, 1] }, cm: { colum: [0, 1] },
+    pog: { chin: [1, 0], chinV: [0, 1] }, sm: { fold: [-1, 0] }, sub: { under: [ey, -ex] }, c: { neckB: [-1, 0], neckV: [0, -1] } };
   return { dir, U, sag: sag.h, resolve, pull };
 }
 
