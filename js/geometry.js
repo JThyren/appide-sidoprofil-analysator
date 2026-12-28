@@ -88,6 +88,9 @@ export function measureJaw(p, ramus, mmPerPx) {
   return { gonial: angleAt(p.go, ramus, p.me), throat: hyp(p.me.x - p.c.x, p.me.y - p.c.y) * mmPerPx };
 }
 
+// Näsryggens buktning: + är en puckel utanför linjen näsrot–tipp, − en svacka.
+export const measureNose = (p, dir, mmPerPx) => ({ hump: aheadOfLine(p.rh, p.n, p.pn, dir) * mmPerPx });
+
 const rotateAll = (p, rot, c) => {
   const m = similarity(rot, 1, c, c), out = {};
   for (const k in p) out[k] = apply(m, p[k]);

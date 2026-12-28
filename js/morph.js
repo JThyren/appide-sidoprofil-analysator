@@ -9,7 +9,8 @@
 
 // [min, max, steg, enhet]. Allt räknas från 0 utom tight, som är en inställning.
 export const CONTROLS = {
-  nose: [-6, 6, 0.5, ' mm'], maxilla: [-4, 10, 0.5, ' mm'], lipU: [-6, 6, 0.5, ' mm'],
+  nose: [-6, 6, 0.5, ' mm'], tipV: [-4, 6, 0.5, ' mm'], hump: [-5, 4, 0.5, ' mm'], supra: [-3, 3, 0.5, ' mm'],
+  lobe: [-2, 2, 0.5, ' mm'], colum: [-3, 3, 0.5, ' mm'], root: [-4, 4, 0.5, ' mm'], maxilla: [-4, 10, 0.5, ' mm'], lipU: [-6, 6, 0.5, ' mm'],
   jaw: [-10, 12, 0.5, ' mm'], rot: [-8, 8, 0.5, '°'], lipL: [-5, 5, 0.5, ' mm'],
   chin: [-6, 10, 0.5, ' mm'], chinV: [-6, 6, 0.5, ' mm'], fold: [-4, 4, 0.5, ' mm'], tight: [0, 100, 5, ' %'],
   cheek: [0, 6, 0.5, ' mm'], angleV: [0, 10, 0.5, ' mm'], angleB: [0, 6, 0.5, ' mm'],
@@ -53,7 +54,7 @@ function sagOf(contour, me, c, dir, U) {
 export function makeField(p, por, dir, U, contour = null) {
   const P = {};
   for (const k in p) P[k] = { f: dir * p[k].x, y: p[k].y }; // f = framåt
-  const { n, pn, sn, ls, li, sm, pog, me, c, go, co, ch } = P;
+  const { n, rh, st, pn, it, cm, sn, al, ls, li, sm, pog, me, c, go, co, ch } = P;
 
   const front = Math.max(ls.f, li.f, pog.f) + 0.13 * U;
   const ahead = (f) => 1 - S(front, front + 0.4 * U, f);
@@ -79,6 +80,18 @@ export function makeField(p, por, dir, U, contour = null) {
   const noseTop = n.y + 0.35 * (pn.y - n.y), noseFront = pn.f + 0.04 * U;
   const maxTop = (f) => lerp(Math.min(Math.max(ch.y, noseTop), pn.y - 0.08 * U), noseTop, S(sn.f - 0.14 * U, sn.f - 0.02 * U, f));
   const maxW = (f, y) => S(sn.f - 0.42 * U, sn.f - 0.1 * U, f) * (1 - S(noseFront, noseFront + 0.32 * U, f)) * S(maxTop(f), pn.y, y) * (1 - lower(f, y));
+
+  // Näsan. ridge: näsryggens kontur på höjden y. depth: 1 vid konturen, 0 inne vid ögat och
+  // näsvingens bakkant, så att kinden och näsvingens fäste står still medan huden emellan sträcks.
+  const at = (list, y) => { for (let i = 1; i < list.length; i++) if (y <= list[i].y) return lerp(list[i - 1].f, list[i].f, clamp((y - list[i - 1].y) / Math.max(list[i].y - list[i - 1].y, 1e-6), 0, 1)); return list[list.length - 1].f; };
+  const ridge = (y) => at([n, rh, st, pn], y), wing = Math.max(pn.f - al.f, 0.15 * U), noseLen = Math.hypot(pn.f - n.f, pn.y - n.y) || 1;
+  const nf = Math.max(0.5, (pn.y - n.y) / noseLen), ny = -(pn.f - n.f) / noseLen; // rakt ut från linjen näsrot–tipp
+  const air = (f) => 1 - S(pn.f + 0.12 * U, pn.f + 0.5 * U, f);
+  const depth = (f, y) => S(-lerp(0.11 * U, wing, clamp((y - n.y) / Math.max(pn.y - n.y, 1), 0, 1)), 0, f - ridge(y)) * air(f);
+  // Undersidan sträcks jämnt mellan näsbasen, som står still, och tippen.
+  const baseF = Math.min(sn.f, pn.f - 0.12 * U), lipF = Math.min(Math.max(ls.f, sn.f) + 0.01 * U, pn.f - 0.1 * U);
+  const under = (f, y) => S(y < sn.y ? lerp(pn.f - wing, baseF, (y - pn.y) / Math.max(sn.y - pn.y, 1)) : lerp(baseF, lipF, clamp((y - sn.y) / (0.05 * U), 0, 1)), pn.f, f) * air(f) * (1 - S(sn.y, ls.y, y));
+  const rootF = Math.min(Math.max(co.f + 0.01 * U, n.f - 0.13 * U), n.f - 0.08 * U), rootEnd = lerp(rh.y, st.y, 0.3), humpEnd = lerp(st.y, pn.y, 0.6), lobeTop = it.y - Math.max(it.y - pn.y, 0.045 * U);
 
   const hinge = { f: li.f - 0.085 * U, y: (ls.y + li.y) / 2 }; // framtändernas skär, ungefär
   const lidY = co.y + 0.3 * (ch.y - co.y), slope = clamp((me.y - go.y) / Math.max(me.f - go.f, 0.1 * U), 0, 0.9);
@@ -128,10 +141,29 @@ export function makeField(p, por, dir, U, contour = null) {
       const w = body(q.f, q.y) * lower(q.f, q.y), r = (a.rot * Math.PI) / 180, x = q.f - hinge.f, y = q.y - hinge.y;
       q.f += w * (x * (Math.cos(r) - 1) + y * Math.sin(r)); q.y += w * (y * (Math.cos(r) - 1) - x * Math.sin(r));
     } },
-    // Bara näsan: tippen följer reglaget, näsryggen avtar jämnt mot näsroten, näsbasen står still.
-    { on: ['nose'], top: n.y, bottom: sn.y, run(q, a) {
-      const h = q.y <= n.y || q.y >= sn.y ? 0 : q.y <= pn.y ? (q.y - n.y) / (pn.y - n.y) : 1 - S(pn.y, sn.y, q.y);
-      q.f += a.nose * h * S(sn.f - 0.09 * U, sn.f + 0.07 * U, q.f) * (1 - S(pn.f + 0.12 * U, pn.f + 0.5 * U, q.f));
+    // Näsans delar, var och en kring sin punkt. Näsbasen och näsvingens bakkant står still.
+    { on: ['root'], top: n.y - 0.2 * U, bottom: rootEnd, run(q, a) {
+      q.f += a.root * S(n.y - 0.2 * U, n.y, q.y) * (1 - S(n.y, rootEnd, q.y)) * S(rootF, n.f - 0.005 * U, q.f) * air(q.f);
+    } },
+    { on: ['hump'], top: n.y, bottom: humpEnd, run(q, a) {
+      q.f += (a.hump / nf) * S(n.y, rh.y, q.y) * (1 - S(rh.y, humpEnd, q.y)) * depth(q.f, q.y);
+    } },
+    { on: ['supra'], top: rh.y, bottom: pn.y, run(q, a) {
+      q.f += (a.supra / nf) * S(rh.y, st.y, q.y) * (1 - S(st.y, pn.y, q.y)) * depth(q.f, q.y);
+    } },
+    { on: ['lobe'], top: lobeTop, bottom: sn.y + 0.1 * U, run(q, a) {
+      q.y += a.lobe * S(lobeTop, it.y, q.y) * (1 - S(it.y, sn.y + 0.1 * U, q.y)) * S(cm.f, it.f, q.f) * (1 - S(pn.f, pn.f + 0.15 * U, q.f));
+    } },
+    { on: ['colum'], top: cm.y - 0.09 * U, bottom: cm.y + 0.1 * U, run(q, a) {
+      q.y += a.colum * S(cm.y - 0.09 * U, cm.y, q.y) * (1 - S(cm.y, cm.y + 0.1 * U, q.y)) * S(sn.f, cm.f, q.f) * (1 - S(cm.f, it.f + 0.03 * U, q.f));
+    } },
+    // Tippens höjd: tippen svänger kring näsbasen, nedre delen av näsryggen följer med.
+    { on: ['tipV'], top: rh.y, bottom: ls.y, run(q, a) {
+      q.y -= a.tipV * S(rh.y, pn.y, q.y) * (1 - S(sn.y, ls.y, q.y)) * S(baseF, pn.f, q.f) * air(q.f);
+    } },
+    // Tippens längd: näsryggen avtar jämnt mot näsroten, så att den förblir lika rak.
+    { on: ['nose'], top: n.y, bottom: ls.y, run(q, a) {
+      q.f += a.nose * (q.y <= pn.y ? clamp((q.y - n.y) / Math.max(pn.y - n.y, 1), 0, 1) * depth(q.f, q.y) : under(q.f, q.y));
     } },
     // Överkäken. Näsbasen följer mer än tippen, som också lyfts lite.
     { on: ['maxilla'], top: noseTop, bottom: sm.y + 0.05 * U, run(q, a) {
@@ -178,7 +210,9 @@ export function makeField(p, por, dir, U, contour = null) {
       } : null,
     };
   }
-  return { dir, U, sag: sag.h, resolve };
+  // Vilka reglage en punkt på näsan lyder när man drar i den, och åt vilket håll: [framåt, nedåt].
+  const pull = { n: { root: [1, 0] }, rh: { hump: [nf, ny] }, st: { supra: [nf, ny] }, pn: { nose: [1, 0], tipV: [0, -1] }, it: { lobe: [0, 1] }, cm: { colum: [0, 1] } };
+  return { dir, U, sag: sag.h, resolve, pull };
 }
 
 export const displace = (field, amt, q) => field.resolve(amt).map(q.x, q.y);

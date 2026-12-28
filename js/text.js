@@ -10,9 +10,13 @@ export const CALIB = {
 
 export const POINTS = {
   n: { name: 'Näsrot', help: 'Den djupaste punkten i svackan mellan pannan och näsryggen.' },
+  rh: { name: 'Näsrygg', help: 'Där näsryggen buktar mest, ungefär mitt på. Har du en puckel sitter punkten på den.' },
+  st: { name: 'Ovanför tippen', help: 'Den lilla svackan eller övergången på näsryggen, strax innan tippen rundar av.' },
   pn: { name: 'Nästipp', help: 'Näsans främsta punkt.' },
+  it: { name: 'Under tippen', help: 'Där tippen rundar av nedåt, mellan nästippen och näspelaren.' },
   cm: { name: 'Näspelare', help: 'Mitt på näsans undersida, mellan tippen och näsbasen. Den ger nasolabialvinkeln rätt riktning.' },
   sn: { name: 'Näsbas', help: 'Hörnet där näsans undersida möter överläppen.' },
+  al: { name: 'Näsvingens bakkant', help: 'Vecket där näsvingen möter kinden. Allt bakom punkten står still när du ändrar näsan.' },
   ls: { name: 'Överläpp', help: 'Överläppens främsta punkt.' },
   li: { name: 'Underläpp', help: 'Underläppens främsta punkt.' },
   sm: { name: 'Hakveck', help: 'Den djupaste punkten i vecket under underläppen.' },
@@ -210,11 +214,17 @@ export function explain(group, a) {
 // need: punkter som måste sitta rätt för att gruppen ska stämma.
 export const MORPH_TABS = {
   nose: {
-    name: 'Näsa',
+    name: 'Näsa', need: ['al', 'rh', 'st', 'it'],
     sliders: {
-      nose: ['Näsans längd framåt', 'Kortare', 'Längre', 'Bara näsan. Tippen flyttas mest, näsryggen mindre och näsbasen inte alls.'],
+      nose: ['Näsans längd framåt', 'Kortare', 'Längre', ''],
+      tipV: ['Nästippens höjd', 'Lägre', 'Högre', 'Tippen svänger kring näsbasen.'],
+      hump: ['Näsryggen', 'Plattare', 'Mer puckel', ''],
+      supra: ['Ovanför tippen', 'Mer svacka', 'Fylligare', ''],
+      lobe: ['Under tippen', 'Plattare', 'Rundare', ''],
+      colum: ['Näspelaren', 'Högre upp', 'Längre ned', ''],
+      root: ['Näsroten', 'Djupare', 'Högre', 'Barcelona Line börjar i näsroten, så linjen flyttas med.'],
     },
-    notes: ['Reglaget ändrar bara hur långt näsan sticker ut, inte tippens höjd, bredden eller en puckel.'],
+    notes: ['Du kan också dra direkt i de större punkterna i bilden. Tryck på Närbild först, så är det lättare att träffa rätt.', 'Reglagen visar hur huden flyttas, inte vad en operation kan ge. Näsans bredd och näsborrarna framifrån syns inte från sidan.'],
   },
   upper: {
     name: 'Överkäke',
@@ -254,20 +264,20 @@ export const MORPH_TABS = {
   },
 };
 export const MORPH_ROWS = {
-  nose: ['nose', 'tip', 'nla', 'eLi'],
+  nose: ['nose', 'tip', 'hump', 'nla', 'eLi'],
   upper: ['tip', 'blSn', 'tvlLs', 'nla'],
   lower: ['blPog', 'tvlPog', 'eLi', 'throat', 'sag'],
   chin: ['blPog', 'eLi', 'fold', 'throat', 'sag'],
   implants: ['vector', 'gonial'],
 };
 export const MORPH_LABELS = {
-  nose: 'Näsans längd från näsbasen', tip: 'Nästippen från näsroten', blSn: 'Näsbasen mot Barcelona Line', tvlLs: 'Överläppen mot TVL', nla: 'Nasolabialvinkel',
+  nose: 'Näsans längd från näsbasen', tip: 'Nästippen från näsroten', hump: 'Näsryggens buktning', blSn: 'Näsbasen mot Barcelona Line', tvlLs: 'Överläppen mot TVL', nla: 'Nasolabialvinkel',
   blPog: 'Hakan mot Barcelona Line', tvlPog: 'Hakan mot TVL', eLi: 'Underläppen mot E-line', fold: 'Hakveckets djup',
   throat: 'Hakans underkant till halsen', sag: 'Buktning under hakan', vector: 'Kinden mot hornhinnan', gonial: 'Käkvinkel (gonial)',
 };
 // Reglagens namn i tabeller, där rubriken i fliken inte syns.
 export const MORPH_SHORT = {
-  nose: 'Näsans längd', maxilla: 'Överkäke', lipU: 'Överläpp', jaw: 'Underkäke', rot: 'Underkäkens vridning', lipL: 'Underläpp', chin: 'Haka', chinV: 'Hakans höjd', fold: 'Hakveckets djup',
+  nose: 'Näsans längd', tipV: 'Nästippens höjd', hump: 'Näsrygg', supra: 'Ovanför nästippen', lobe: 'Under nästippen', colum: 'Näspelare', root: 'Näsrot', maxilla: 'Överkäke', lipU: 'Överläpp', jaw: 'Underkäke', rot: 'Underkäkens vridning', lipL: 'Underläpp', chin: 'Haka', chinV: 'Hakans höjd', fold: 'Hakveckets djup',
   cheek: 'Infraorbitalt implantat', angleV: 'Käkvinkel nedåt', angleB: 'Käkvinkel bakåt',
 };
 
@@ -298,7 +308,7 @@ export function changesText(list) {
   if (hit.length === 1) return { lead: `Du har bara ändrat ${SIDE[hit[0].side].low} sida.`, body: '' };
   if (sameAmt(list[0].amt, list[1].amt)) return { lead: 'Du har gjort samma ändringar på båda sidorna.', body: '' };
   const [a, b] = list, uneven = ['maxilla', 'jaw', 'rot'].some((k) => a.amt[k] !== b.amt[k]);
-  return { lead: 'Du har ändrat sidorna olika mycket.', body: !uneven ? (['nose', 'lipU', 'lipL', 'chin', 'chinV', 'fold'].some((k) => a.amt[k] !== b.amt[k]) ? 'Näsa, läppar och haka ligger mitt i ansiktet, så i verkligheten ändras de lika mycket sett från båda hållen.' : '') : 'Varje käke flyttas som ett stycke. Olika mycket på höger och vänster sida motsvarar att den vrids, och det måste planeras framifrån och med röntgen.' };
+  return { lead: 'Du har ändrat sidorna olika mycket.', body: !uneven ? (['lipU', 'lipL', 'chin', 'chinV', 'fold', ...Object.keys(MORPH_TABS.nose.sliders)].some((k) => a.amt[k] !== b.amt[k]) ? 'Näsa, läppar och haka ligger mitt i ansiktet, så i verkligheten ändras de lika mycket sett från båda hållen.' : '') : 'Varje käke flyttas som ett stycke. Olika mycket på höger och vänster sida motsvarar att den vrids, och det måste planeras framifrån och med röntgen.' };
 }
 
 // ---------- 3D ----------

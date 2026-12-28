@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeField, morphPoints, toPx, moves, CONTROLS, START, RATIO } from '../js/morph.js';
-import { faceLengthPx, measureJaw } from '../js/geometry.js';
+import { faceLengthPx, measureJaw, measureNose, measure } from '../js/geometry.js';
 import { DEMO_TRUTH } from '../js/demo.js';
 import { MORPH_TABS, MORPH_ROWS, MORPH_LABELS, MORPH_SHORT, POINTS } from '../js/text.js';
 
@@ -28,6 +28,41 @@ test('överkäken tar med näsan, tippen mindre än basen, men inte ögat eller 
 
 test('näsan flyttas för sig: tippen följer helt, näsrot, näsbas, läppar och kind står still', () => {
   for (const mm of [-6, 6]) { near(shift({ nose: mm }, 'pn')[0], mm, 0.01); near(shift({ nose: mm }, 'pn')[1], 0); still({ nose: mm }, ['n', 'sn', 'ls', 'li', 'pog', 'co', 'ch', 'go']); }
+});
+
+test('näsans delar flyttas var för sig, och draget i en punkt motsvarar reglaget', () => {
+  const fixed = ['sn', 'al', 'ls', 'li', 'pog', 'co', 'ch', 'go'];
+  const others = { root: ['rh', 'st', 'pn', 'it', 'cm'], hump: ['n', 'pn', 'it', 'cm'], supra: ['n', 'rh', 'pn', 'it', 'cm'], lobe: ['n', 'rh', 'st', 'pn', 'cm'], colum: ['n', 'rh', 'st', 'pn'], tipV: ['n', 'rh'], nose: ['n'] };
+  const near1 = { root: ['rh'], colum: ['pn'] }; // grannar som får följa med en aning
+  for (const [id, pulls] of Object.entries(F.pull)) for (const [k, [f, y]] of Object.entries(pulls)) for (const v of CONTROLS[k].slice(0, 2)) {
+    const d = shift({ [k]: v }, id); near(d[0] * f + d[1] * y, v, 0.02, `${k} i ${id}`);
+    for (const o of [...fixed, ...others[k].filter((o) => !near1[k]?.includes(o))]) near(Math.hypot(...shift({ [k]: v }, o)), 0, 0.01, `${k} flyttar ${o}:`);
+  }
+  const nose = (amt) => { const p = morphPoints(F, amt, pts); return { ...measureNose(p, 1, 1), nla: measure(p, 1, 1).nla }; }, was = nose({});
+  near(nose({ hump: 3 }).hump - was.hump, 3, 0.02); near(nose({ hump: -3 }).hump - was.hump, -3, 0.02);
+  assert.ok(nose({ tipV: 4 }).nla > was.nla + 5 && nose({ tipV: -3 }).nla < was.nla - 5, 'högre tipp ger större nasolabialvinkel');
+  near(nose({ nose: 4 }).hump, was.hump, 0.3); // längden gör inte näsryggen krokig
+});
+
+test('näsor med annan form viker sig inte heller: puckel, platt, lång, uppåt och hängande', () => {
+  const shapes = {
+    puckel: { rh: [108, -7], st: [115.5, 11] }, platt: { pn: [113, 20], st: [108.5, 11], it: [112, 24.5], cm: [107, 28.5], rh: [100, -8] },
+    lång: { pn: [128, 23], st: [120, 12], it: [126.5, 28], cm: [114, 30], rh: [108, -6] }, uppåt: { pn: [119, 15], st: [113, 7], it: [119, 20.5], cm: [110, 26] },
+    hängande: { pn: [118, 27], st: [114.5, 16], it: [114.5, 31.5], cm: [108, 32.5] }, djup: { al: [87, 24], co: [89, -17], n: [96, -22] },
+  }, keys = Object.keys(MORPH_TABS.nose.sliders), e = 0.05;
+  let seed = 11; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const cases = keys.flatMap((k) => CONTROLS[k].slice(0, 2).map((v) => ({ [k]: v })));
+  for (let i = 0; i < 40; i++) cases.push(Object.fromEntries([...keys, 'maxilla'].map((k) => [k, CONTROLS[k][rnd() < 0.5 ? 0 : 1]])));
+  for (const [name, o] of Object.entries(shapes)) {
+    const q = { ...pts, ...Object.fromEntries(Object.entries(o).map(([k, [x, y]]) => [k, { x, y }])) }, G = makeField(q, por, 1, faceLengthPx(q));
+    for (const amt of cases) {
+      const T = G.resolve(amt);
+      for (let y = -55; y < 50; y += 2) for (let x = 75; x < 160; x += 2) {
+        const o = T.map(x, y), a = T.map(x + e, y), b = T.map(x, y + e), det = ((a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)) / (e * e);
+        assert.ok(det > 0.02, `${name}: vikning vid ${x},${y}: ${det.toFixed(3)} ${JSON.stringify(amt)}`);
+      }
+    }
+  }
 });
 
 test('underkäken är isolerad: hakan följer helt, läppen till hälften, käkvinkel och överkäke står still', () => {
@@ -74,7 +109,7 @@ test('huden under hakan stramas framåt, blir lösare bakåt och kan stängas av
 
 test('vänsterprofil ger samma sak spegelvänt', () => {
   const m = (p) => ({ x: -p.x, y: p.y }), M = Object.fromEntries(Object.entries(pts).map(([k, p]) => [k, m(p)]));
-  const G = makeField(M, m(por), -1, U, sagging.map(m)), amt = { maxilla: 5, jaw: 7, rot: -4, chin: 3, chinV: 2, cheek: 3, angleV: 6, angleB: 2 };
+  const G = makeField(M, m(por), -1, U, sagging.map(m)), amt = { maxilla: 5, jaw: 7, rot: -4, chin: 3, chinV: 2, cheek: 3, angleV: 6, angleB: 2, nose: -3, tipV: 4, hump: -2, supra: 1, lobe: 1, colum: -1, root: 2 };
   const a = morphPoints(F, amt, pts), b = morphPoints(G, amt, M);
   for (const k in a) { near(a[k].x, -b[k].x, 1e-6, k); near(a[k].y, b[k].y, 1e-6, k); }
   near(F.resolve(amt).gain(80, 2), G.resolve(amt).gain(-80, 2));

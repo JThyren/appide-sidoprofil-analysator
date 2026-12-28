@@ -9,13 +9,13 @@
 // Halsen spåras för sig, från haktippen och nedåt, eftersom konturen där går bakåt i stället
 // för nedåt och kragen ofta stör.
 //
-// Punkter inne i ansiktet (hornhinna, kind, käkvinkel) syns inte på konturen och placeras
+// Punkter inne i ansiktet (hornhinna, kind, näsvinge, käkvinkel) syns inte på konturen och placeras
 // därför bara ungefärligt. De markeras som 'guess'.
 
 // Genomsnittligt läge relativt öronpunkten, i enheter av avståndet öra–ögonhåla.
 // x framåt, y nedåt.
 export const TEMPLATE = {
-  n: [1.23, -0.33], pn: [1.55, 0.27], cm: [1.45, 0.36], sn: [1.33, 0.39],
+  n: [1.23, -0.33], rh: [1.38, -0.06], st: [1.49, 0.15], pn: [1.55, 0.27], it: [1.53, 0.33], cm: [1.45, 0.36], sn: [1.33, 0.39], al: [1.2, 0.27],
   ls: [1.35, 0.57], li: [1.31, 0.74], sm: [1.23, 0.86], pog: [1.25, 1.03],
   co: [1.08, -0.24], ch: [1.06, 0.06],
   me: [1.1, 1.22], c: [0.62, 1.5], go: [0.22, 0.86],
@@ -51,6 +51,7 @@ function kmeans(samples, k, iters = 8) {
   return c;
 }
 
+const lerp = (a, b, t) => a + (b - a) * t;
 const nearest = (c, a, b, d) => {
   let m = Infinity;
   for (const q of c) {
@@ -298,12 +299,26 @@ export function landmarksFromContour(con, por, or, dir) {
     for (let r = sn; r > pn; r--) { len += Math.hypot(1, f[r] - f[r - 1]); cum.push(len); }
     const q = cum.findIndex((v) => v >= len * 0.42);
     pts.cm = at(sn - q); found.push('cm');
+    // Under tippen: där konturen rundar av mest på vägen till näspelaren.
+    if (q < sn - pn - 2) { const d = chord(pn, sn - q); pts.it = at(argmax(pn + 1, sn - q - 1, (r) => -d(r))[0]); found.push('it'); }
+    else pts.it = { x: lerp(pts.pn.x, pts.cm.x, 0.3), y: lerp(pts.pn.y, pts.cm.y, 0.5) };
+  }
+  // Näsryggen: där den buktar mest utanför linjen näsrot–tipp, annars strax ovanför mitten.
+  // Ovanför tippen: svackan innan tippen rundar av. Båda dras lätt mot sitt vanliga läge.
+  if (got.n != null && pn - got.n > 0.25 * L) {
+    const len = pn - got.n, mid = got.n + 0.42 * len, low = pn - 0.2 * len, a = chord(got.n, pn);
+    const [rh] = argmax(Math.round(got.n + 0.22 * len), Math.round(got.n + 0.62 * len), (r) => -a(r) - 0.06 * Math.abs(r - mid)), b = chord(rh, pn);
+    const [st] = argmax(Math.round(pn - 0.3 * len), Math.round(pn - 0.12 * len), (r) => b(r) - 0.1 * Math.abs(r - low));
+    pts.rh = at(rh); pts.st = at(st); found.push('rh', 'st');
   }
   // Mallpunkter som saknas på konturen: behåll mallens höjd men lägg dem på kanten.
   for (const k of ['ls', 'li', 'sm', 'pog', 'n']) if (got[k] == null) {
     const r = Math.max(0, Math.min(N - 1, Math.round(pts[k].y - y0)));
     pts[k] = at(r);
   }
+  if (!found.includes('rh')) for (const [k, t] of [['rh', 0.42], ['st', 0.8]]) pts[k] = { x: lerp(pts.n.x, pts.pn.x, t), y: lerp(pts.n.y, pts.pn.y, t) };
+  // Näsvingen syns inte på konturen utan hänger med näsbasen.
+  pts.al = { x: pts.sn.x + tpl.al.x - tpl.sn.x, y: pts.sn.y + tpl.al.y - tpl.sn.y };
   // Öga och kind följer näsrotens läge i stället för bara mallen.
   if (got.n != null) {
     const dx = pts.n.x - tpl.n.x, dy = pts.n.y - tpl.n.y;
@@ -324,7 +339,7 @@ export function detect(img, por, or) {
   if (!lm) return fallback;
   // Rimlighet: ordningen uppifrån och ned måste stämma, annars är konturen fel.
   for (let i = 1; i < ORDER.length; i++) if (lm.pts[ORDER[i]].y <= lm.pts[ORDER[i - 1]].y) return fallback;
-  const hits = lm.found.length; // innan hals och käkvinkel läggs till
+  const hits = lm.found.filter((k) => ORDER.includes(k)).length; // innan hals och käkvinkel läggs till
   const contour = [], neck = lm.found.includes('pog') ? traceNeck(model, por, lm.pts.pog, dir) : null;
   const last = neck ? Math.round(lm.pts.pog.y) - con.y0 : con.f.length;
   for (let r = 0; r < last; r += 3) contour.push({ x: por.x + dir * con.f[r], y: con.y0 + r });

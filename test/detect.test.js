@@ -7,10 +7,10 @@ import { focal35 } from '../js/exif.js';
 const FRONT = [[60, -110], [90, -80], [100, -50], [100, -40], [94, -26], [100, -14], [112, 8], [119, 20], [117, 26], [108, 29], [101, 31], [101, 37], [105, 44], [103, 48], [98, 51], [102, 57], [98, 62], [92, 67], [93, 74], [95, 82], [92, 90], [80, 97], [55, 103], [45, 115], [42, 160]];
 const TRUE = { n: [94, -26], pn: [119, 20], sn: [101, 31], ls: [105, 44], li: [102, 57], sm: [92, 67], pog: [95, 82] };
 
-function image(dir, noise, k = 3.6) {
+function image(dir, noise, k = 3.6, FACE = FRONT) {
   const width = 900, height = 1100, data = new Uint8ClampedArray(width * height * 4), por = { x: dir > 0 ? 330 : 570, y: 430 };
   let seed = 5; const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647 - 0.5) * noise;
-  const edge = (y) => { for (let i = 1; i < FRONT.length; i++) if (y <= FRONT[i][1]) { const [a, b] = [FRONT[i - 1], FRONT[i]]; return a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1] || 1); } return 42; };
+  const edge = (y) => { for (let i = 1; i < FACE.length; i++) if (y <= FACE[i][1]) { const [a, b] = [FACE[i - 1], FACE[i]]; return a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1] || 1); } return 42; };
   for (let y = 0; y < height; y++) {
     const my = (y - por.y) / k, e = my < -110 ? -999 : edge(my);
     for (let x = 0; x < width; x++) {
@@ -34,6 +34,17 @@ for (const dir of [1, -1]) for (const noise of [0, 40]) test(`hittar konturpunkt
     assert.ok(r.found.includes(id), id);
     const mm = Math.hypot((dir * (r.pts[id].x - por.x)) / k - x, (r.pts[id].y - por.y) / k - y); assert.ok(mm < 6, `${id}: ${mm.toFixed(1)} mm`);
   }
+});
+
+for (const dir of [1, -1]) test(`näsryggen, tippens båda sidor och näsvingen, riktning ${dir}`, () => {
+  // Puckel vid (107, −5) och en liten svacka vid (112, 10).
+  const FACE = FRONT.flatMap((q) => (q[1] === -14 ? [[101, -16], [107, -5]] : q[1] === 8 ? [[112, 10]] : [q])), { img, por, or, k } = image(dir, 20, 3.6, FACE), r = detect(img, por, or);
+  for (const [id, x, y, tol] of [['rh', 107, -5, 3], ['st', 112, 10, 3], ['it', 117, 26, 3]]) {
+    const mm = Math.hypot((dir * (r.pts[id].x - por.x)) / k - x, (r.pts[id].y - por.y) / k - y);
+    assert.ok(r.found.includes(id), id); assert.ok(mm < tol, `${id}: ${mm.toFixed(1)} mm`);
+  }
+  assert.ok(!r.found.includes('al')); assert.ok(dir * (r.pts.sn.x - r.pts.al.x) > 0 && r.pts.al.y < r.pts.sn.y);
+  const y = ['n', 'rh', 'st', 'pn', 'it', 'cm', 'sn'].map((id) => r.pts[id].y); for (let i = 1; i < y.length; i++) assert.ok(y[i] > y[i - 1], String(i));
 });
 
 test('ett foto som slutar strax framför näsan går också att läsa', () => {

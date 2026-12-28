@@ -2,7 +2,7 @@
 // En 3D-skanning har ett eget flöde: skanning → rikta in → punkter → 3D → kort (scan.js).
 // S är det som gäller personen, P den sida (höger eller vänster) som visas just nu.
 import {
-  apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, measureJaw, faceLengthPx, REF,
+  apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, measureJaw, measureNose, faceLengthPx, REF,
 } from './geometry.js';
 import { detect } from './detect.js';
 import { makeField, makeMorpher, morphPoints, toPx, moves, CONTROLS, START } from './morph.js';
@@ -140,6 +140,13 @@ function result(q = P) {
 }
 
 // Utsnitt runt ansiktet, med plats för siffror framför profilen.
+// Bara näsan, från näsrot till överläpp. Punkterna där sitter för tätt för att träffas i hela profilen.
+const NOSE_IDS = ['n', 'rh', 'st', 'pn', 'it', 'cm', 'sn', 'al'];
+function noseRect(p) {
+  const U = faceLengthPx(p), xs = NOSE_IDS.map((k) => p[k].x), x0 = Math.min(...xs) - 0.12 * U, x1 = Math.max(...xs) + 0.12 * U, y0 = p.n.y - 0.12 * U;
+  return { x: x0, y: y0, w: x1 - x0, h: p.ls.y + 0.04 * U - y0 };
+}
+const isNear = () => (step === 'morph' ? S.near && S.tab === 'nose' : step === 'points' && S.nearPts);
 function faceRect(p, f, pad = 0) {
   const U = faceLengthPx(p), back = f.dir * f.por.x - 0.12 * f.L - pad * U, front = f.dir * p.pn.x + (0.46 + pad) * U;
   const y = p.n.y - (0.42 + pad) * U, y1 = Math.max(p.pog.y + (0.33 + pad) * U, Math.min(p.c.y + (0.1 + pad) * U, p.pog.y + 0.6 * U));
@@ -157,7 +164,7 @@ function findPoints(q = P) {
   for (const id in r.pts) if (!q.touched.has(id)) { next[id] = apply(back, r.pts[id]); q.soft[id] = !r.found.includes(id); }
   q.pts = next; q.key = key; q.quality = r.quality; q.found = r.found.length;
   q.contour = r.contour?.map((p) => apply(back, p)) ?? null;
-  if (q.demo && !q.touched.size) for (const id of ['co', 'ch', 'go']) { q.pts[id] = q.demo.at(id); q.soft[id] = false; }
+  if (q.demo && !q.touched.size) for (const id of ['co', 'ch', 'go', 'al']) { q.pts[id] = q.demo.at(id); q.soft[id] = false; }
   if (!q.touched.size) q.psel = Object.keys(POINTS).find((id) => q.soft[id]) || 'n';
 }
 
@@ -184,9 +191,9 @@ function placePoint(id, w) {
 
 let scene = null;
 const stage = new Stage($('stage'), {
-  select(id) { if (step === 'sclera') P.eye.sel = id; else if (step === 'level') P.sel = id; else P.psel = id; render(); },
-  begin() { snapshot(); },
-  move(id, w) { placePoint(id, w); render(true); },
+  select(id) { if (step === 'morph') { pickPull(id); return; } if (step === 'sclera') P.eye.sel = id; else if (step === 'level') P.sel = id; else P.psel = id; render(); },
+  begin(id) { if (step === 'morph') startPull(id); else snapshot(); },
+  move(id, w) { if (step === 'morph') pullTo(id, w); else placePoint(id, w); render(true); },
   end(id) {
     if (step === 'sclera') {
       // Hoppa till nästa osatta punkt, och zooma in på ögat när skallen är klar.
@@ -199,6 +206,7 @@ const stage = new Stage($('stage'), {
 });
 function nudge(dx, dy) {
   if (step === 'marks') { scan.nudge(dx, dy); return; }
+  if (step === 'morph') { stepPull(S.pull, dx, dy); return; }
   const id = step === 'sclera' ? P.eye.sel : step === 'level' ? P.sel : P.psel, q = scene.points.find((p) => p.id === id), s = 0.75 / stage.view[0];
   if (!q) return;
   snapshot(); placePoint(id, { x: q.p.x + dx * s, y: q.p.y + dy * s }); render();
@@ -242,27 +250,47 @@ function buildScene() {
   }
   // Testa
   const M = prepMorph(), a = result(), amt = morphPx(P, a), T = M.field.resolve(amt), on = T.any && !holding, p = on ? morphPoints(M.field, amt, M.p) : M.p;
+  const grips = S.tab === 'nose' && S.marks && !holding ? Object.keys(M.field.pull).map((id) => ({ id, p: p[id] })) : [];
   return {
-    image: on ? M.m.render(amt) : M.base, m: [1, 0, 0, 1, 0, 0], points: [],
+    image: on ? M.m.render(amt) : M.base, m: [1, 0, 0, 1, 0, 0], points: grips, movable: grips.length > 0, grab: isNear() ? 4 : 2.5, selected: S.pull,
     overlay(g, view) {
       const pen = makePen(g), at = (q) => apply(view, q), jaw = (q) => [M.f.por, q.go, q.me].map(at);
       if (S.marks && S.tab === 'implants') {
         if (on && (P.amt.angleV || P.amt.angleB)) pen.line(jaw(M.p), COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 });
         pen.line(jaw(p), COLORS.nla, { w: 1.5 });
       }
-      if (on && S.marks) {
+      if (on && S.marks && !isNear()) {
         const y = at({ x: 0, y: T.top }).y;
         pen.line([{ x: 0, y }, { x: stage.w, y }], COLORS.level, { w: 1, dash: [4, 6], halo: 0.8 });
         pen.text('Oförändrat ovanför linjen', f.dir > 0 ? 12 : stage.w - 12, y - 12, COLORS.level, { align: f.dir > 0 ? 'left' : 'right' });
-        drawGhost(M, T, pen, view);
       }
+      if (on && S.marks) drawGhost(M, T, pen, view);
       const lines = morphLines(a);
-      if (lines.size) drawLines(g, view, p, a, lines, { values: lines.size === 1, dots: S.marks, use: measure(p, a.dir, a.mmPerPx) });
+      if (lines.size) drawLines(g, view, p, a, lines, { values: lines.size === 1 && !grips.length, dots: S.marks, use: measure(p, a.dir, a.mmPerPx) });
       if (S.marks) for (const id of MORPH_DOTS[S.tab]) pen.dot(at(p[id]), COLORS.bl, 2.5);
     },
   };
 }
-const MORPH_DOTS = { nose: ['n', 'pn', 'sn'], upper: ['pn', 'sn', 'ls'], lower: ['li', 'sm', 'pog', 'me'], chin: ['li', 'sm', 'pog', 'me', 'c'], implants: ['ch', 'go', 'me'] };
+const MORPH_DOTS = { nose: ['sn', 'al'], upper: ['pn', 'sn', 'ls'], lower: ['li', 'sm', 'pog', 'me'], chin: ['li', 'sm', 'pog', 'me', 'c'], implants: ['ch', 'go', 'me'] };
+
+// Dra i en punkt på näsan: draget räknas om till reglagen som punkten lyder.
+let pull = null;
+function pickPull(id) {
+  S.pull = id; render();
+  $(`sl-${Object.keys(prepMorph().field.pull[id])[0]}`).closest('.slide').scrollIntoView({ block: 'nearest' });
+}
+function startPull(id) { const q = scene.points.find((o) => o.id === id); pull = q && { id, at: { ...q.p }, amt: { ...P.amt }, mm: result().mmPerPx }; }
+const setPull = (k, v) => { const [min, max, by] = CONTROLS[k]; P.amt[k] = Math.max(min, Math.min(max, Math.round(v / by) * by)) || 0; };
+function pullTo(id, w) {
+  if (pull?.id !== id) return;
+  const { field } = prepMorph(), f = field.dir * (w.x - pull.at.x) * pull.mm, y = (w.y - pull.at.y) * pull.mm;
+  for (const [k, [df, dy]] of Object.entries(field.pull[id])) setPull(k, pull.amt[k] + f * df + y * dy);
+}
+function stepPull(id, dx, dy) {
+  const { field } = prepMorph();
+  for (const [k, [df, down]] of Object.entries(field.pull[id] || {})) { const d = field.dir * dx * df + dy * down; if (Math.abs(d) > 0.4) setPull(k, P.amt[k] + Math.sign(d) * CONTROLS[k][2] * Math.max(1, Math.round(Math.abs(d)))); }
+  render();
+}
 
 // Linjerna som är valda, och de som också syns i bilden just nu.
 const chosen = (a) => visible(a, Object.keys(LINE_KEYS).filter((k) => S.lines.has(k)));
@@ -278,7 +306,7 @@ const morphPx = (q, a) => toPx(q.amt, a.mmPerPx);
 // Måtten före och efter reglagen, även käkvinkel, hals och buktningen under hakan.
 function morphed(q, a) {
   const m = prepMorph(q), px = morphPx(q, a);
-  const all = (p, sag) => ({ ...measure(p, a.dir, a.mmPerPx), ...measureJaw(p, m.f.por, a.mmPerPx), sag: sag * a.mmPerPx });
+  const all = (p, sag) => ({ ...measure(p, a.dir, a.mmPerPx), ...measureNose(p, a.dir, a.mmPerPx), ...measureJaw(p, m.f.por, a.mmPerPx), sag: sag * a.mmPerPx });
   const from = all(m.p, m.field.sag), after = all(morphPoints(m.field, px, m.p), m.field.resolve(px).sag);
   if (a.vector === 'unknown') { delete from.vector; delete after.vector; }
   return { from, after };
@@ -396,13 +424,18 @@ function panelLevel() {
 }
 
 const listed = (ids) => ids.map((id) => POINTS[id].name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' och $1');
+// Väljs punkten i listan zoomar bilden till näsan, eller tillbaka till hela profilen.
+function pickPoint(id) {
+  const near = NOSE_IDS.includes(id), turn = near !== !!S.nearPts;
+  P.psel = id; S.nearPts = near; if (turn) fitStage(); render();
+}
 function panelPoints() {
   const ids = Object.keys(POINTS), soft = ids.filter((id) => P.soft[id]);
   $('found').textContent = P.quality === 'none' ? 'Konturen gick inte att hitta i den här bilden. Punkterna är utplacerade på ett ungefär, så gå igenom alla.'
     : P.quality === 'weak' ? 'Konturen är otydlig på några ställen. Gå igenom alla punkter.'
       : soft.length ? `${ids.length - soft.length} av ${ids.length} punkter är hittade eller satta. Kontrollera ${listed(soft)}, som bara är uppskattade.`
         : 'Alla punkter är hittade eller satta. Kontrollera dem gärna en gång till.';
-  $('picks').replaceChildren(...ids.map((id) => chip(POINTS[id].name, P.psel === id, P.ok.has(id), () => { P.psel = id; render(); })));
+  $('picks').replaceChildren(...ids.map((id) => chip(POINTS[id].name, P.psel === id, P.ok.has(id), () => pickPoint(id))));
   $('pt-name').textContent = POINTS[P.psel].name; $('pt-help').textContent = POINTS[P.psel].help;
   $('next-pt').textContent = P.ok.size >= ids.length ? 'Alla punkter är kontrollerade' : 'Sitter rätt, nästa punkt';
   $('next-pt').disabled = P.ok.size >= ids.length;
@@ -472,7 +505,7 @@ function panelAnalysis() {
         el('small', { textContent: r.ref ? `Riktvärde ${refText(r)}${r.unit === '°' ? '' : ' mm'}: ${r.verdict}` : S.group === 'bl' ? 'Strecket är linjen. Riktvärde saknas för foto.' : 'Strecket är hornhinnan.' })))),
       ...e.notes.map((t) => el('p', { textContent: t })),
       ...(e.rows.length ? [el('div', { className: 'act' }, el('button', { type: 'button', id: 'to-info', textContent: 'Så läser du linjen', onclick: () => infoPhotos(S.group) }))] : []),
-      ...(e.todo ? [el('div', { className: 'act' }, el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { P.psel = e.todo; go('points'); } }))] : []),
+      ...(e.todo ? [el('div', { className: 'act' }, el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { P.psel = e.todo; S.nearPts = false; go('points'); } }))] : []),
     );
   }
   if (S.group === 'vector') {
@@ -498,7 +531,7 @@ function panelMorph() {
   const tab = MORPH_TABS[S.tab], box = $('sliders'), keep = $('morph-tabs').scrollLeft;
   $('morph-tabs').replaceChildren(...Object.entries(MORPH_TABS).map(([id, t]) => {
     const used = moves(P.amt).some((k) => k in t.sliders);
-    const b = el('button', { type: 'button', role: 'tab', textContent: t.name + (used ? ' •' : ''), onclick: () => { S.tab = id; render(); const now = $('morph-tabs').querySelector('[aria-selected=true]'); now.focus({ preventScroll: true }); now.scrollIntoView({ block: 'nearest', inline: 'center' }); } });
+    const b = el('button', { type: 'button', role: 'tab', textContent: t.name + (used ? ' •' : ''), onclick: () => { const near = isNear(); S.tab = id; if (near !== isNear()) fitStage(); render(); const now = $('morph-tabs').querySelector('[aria-selected=true]'); now.focus({ preventScroll: true }); now.scrollIntoView({ block: 'nearest', inline: 'center' }); } });
     if (used) b.setAttribute('aria-label', `${t.name}, ändrad`);
     b.setAttribute('aria-selected', S.tab === id); return b;
   }));
@@ -519,7 +552,7 @@ function panelMorph() {
   $('morph-loose').hidden = !loose.length;
   if (loose.length) $('morph-loose').replaceChildren(
     el('p', { textContent: `Punkter som bara är uppskattade: ${listed(loose)}. Sätt dem först, annars hamnar förändringen fel.` }),
-    el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { P.psel = loose[0]; go('points'); } }));
+    el('button', { type: 'button', textContent: 'Sätt punkterna', onclick: () => { P.psel = loose[0]; S.nearPts = NOSE_IDS.includes(loose[0]); go('points'); } }));
   $('morph-notes').replaceChildren(...tab.notes.map((t) => el('p', { textContent: t })));
   $('copy').hidden = !o; if (!o) return;
   $('copy').disabled = sameAmt(P.amt, o.amt);
@@ -545,7 +578,7 @@ const shotFoot = (rows, own) => [
   ...(rows.some((r) => r.ref) ? [REF_NOTE] : []), ...(own === false ? ['Skala: schablon, 117 mm mellan näsrot och haktipp. Måtten kan slå fel med cirka 10 %.'] : []),
 ];
 // Bilden sparas som den ser ut i steget Testa, med eller utan punkter och linjer.
-const SHOT_KEYS = [...new Set([...Object.values(LINE_KEYS).flat(), 'tip', 'blSn', 'fold', 'gonial', 'throat', 'sag'])];
+const SHOT_KEYS = [...new Set([...Object.values(LINE_KEYS).flat(), 'tip', 'hump', 'blSn', 'fold', 'gonial', 'throat', 'sag'])];
 function bigPhoto(side) {
   const q = S.sides[side], a = result(q), { from, after } = morphed(q, a), lines = morphLines(a), look = { marks: S.marks, lines, k: 1 };
   const measures = SHOT_KEYS.filter((k) => k in from).map((k) => { const u = k === 'nla' || k === 'gonial' ? '°' : ' mm', d = Math.round(after[k]) - Math.round(from[k]); return { key: k, name: MORPH_LABELS[k] || lineLabel(k), from: oneText(k, from[k]), to: oneText(k, after[k]), d, diff: `${fmt(d)}${u}`, ref: REF[k] ? refText({ ref: REF[k], unit: u }) : '' }; }).filter((r) => r.d);
@@ -557,6 +590,7 @@ function bigPhoto(side) {
 function pickLine(k, on) { if (on) { S.linesOn = true; S.info = k; } else if (S.info === k) S.info = ''; }
 // n: '' för fotona och '3' för 3D-läget.
 function drawTools(n) {
+  if (!n) { $('show-near').hidden = S.tab !== 'nose'; $('show-near').textContent = S.near ? 'Hela profilen' : 'Närbild'; }
   $(`show-marks${n}`).textContent = S.marks ? 'Dölj punkter' : 'Visa punkter';
   $(`show-lines${n}`).textContent = S.linesOn && S.lines.size ? 'Dölj linjer' : 'Visa linjer';
 }
@@ -703,6 +737,7 @@ function enter(turn = false) {
     if (step === 'both' || (step === 'card' && onCard().photos)) have().forEach((s) => findPoints(S.sides[s]));
     turn ||= step === 'points' && !P.seen.has(step);
     P.seen.add(step);
+    S.nearPts &&= step === 'points' && !turn && NOSE_IDS.includes(P.psel);
   }
   render(); drawSteps(); if (P) fitStage();
   if (turn && P) swing();
@@ -723,7 +758,7 @@ function fitStage() {
       const L = Math.hypot(or.x - por.x, or.y - por.y);
       stage.fit({ x: or.x - 0.25 * L, y: or.y - 0.44 * L, w: 0.5 * L, h: 0.46 * L });
     } else stage.fit({ x: 0, y: 0, w: src.width, h: src.height });
-  } else if (['points', 'analysis', 'morph'].includes(step)) { const f = frame(); stage.fit(faceRect(mapPts(f.m), f, step === 'points' ? -0.06 : 0)); }
+  } else if (['points', 'analysis', 'morph'].includes(step)) { const f = frame(), p = mapPts(f.m); stage.fit(isNear() ? noseRect(p) : faceRect(p, f, step === 'points' ? -0.06 : 0)); }
 }
 
 // Visa att bilden rätas upp, i stället för att bara byta den.
@@ -793,10 +828,11 @@ $('eye-demo').onclick = () => {
 $('eye-clear').onclick = () => { P.eye.src[P.eye.shot] = null; P.eye.pts[P.eye.shot] = {}; P.eye.sel = 'por'; P.undo = []; render(); };
 $('undo').onclick = undo;
 $('refit').onclick = fitStage;
+$('show-near').onclick = () => { S.near = !S.near; fitStage(); render(); };
 $('next-pt').onclick = () => {
   const ids = Object.keys(POINTS); P.ok.add(P.psel); P.soft[P.psel] = false;
   const i = ids.indexOf(P.psel), rest = [...ids.slice(i + 1), ...ids.slice(0, i)];
-  P.psel = rest.find((id) => P.soft[id] && !P.ok.has(id)) || rest.find((id) => !P.ok.has(id)) || P.psel; render();
+  pickPoint(rest.find((id) => P.soft[id] && !P.ok.has(id)) || rest.find((id) => !P.ok.has(id)) || P.psel);
 };
 for (const [id, raw] of [['pose-lvl', false], ['pose-raw', true]]) $(id).onclick = () => { S.raw = raw; render(); };
 $('face-mm').oninput = (e) => { const v = +e.target.value; S.faceMm = v >= 80 && v <= 150 ? v : null; render(); };

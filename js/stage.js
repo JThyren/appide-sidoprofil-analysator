@@ -50,6 +50,7 @@ export class Stage {
   }
 
   // scene: { image, m (bild→värld), points:[{id, p, label, soft}], selected, movable, overlay(g, view) }
+  // grab: punkterna flyttas bara när man träffar dem, annars flyttas bilden. Talet är punkternas storlek.
   set(scene) { this.scene = scene; this.draw(); }
 
   pos(e) { const b = this.c.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
@@ -66,13 +67,13 @@ export class Stage {
     // sticky: tätt sittande punkter. Den valda har företräde, och en osatt punkt kan sättas intill en annan.
     if (this.scene.sticky && (!now || Math.hypot(near.x - p.x, near.y - p.y) < 30)) hit = now || null;
     else if (this.scene.movable) {
-      let bd = 30;
-      for (const q of this.scene.points) { const s = apply(this.view, q.p), d = Math.hypot(s.x - p.x, s.y - p.y); if (d < bd) { bd = d; hit = q; } }
+      let bd = this.scene.grab ? 24 : 30; // den valda har ett litet försprång
+      for (const q of this.scene.points) { const s = apply(this.view, q.p), d = Math.hypot(s.x - p.x, s.y - p.y) - (q === now ? 8 : 0); if (d < bd) { bd = d; hit = q; } }
       if (hit && hit.id !== this.scene.selected) this.cb.select(hit.id);
     }
     const sel = this.scene.points?.find((q) => q.id === (hit?.id ?? this.scene.selected));
     // Är den valda punkten inte utplacerad än hamnar den där man trycker.
-    this.drag = { start: p, moved: false, hit: !!hit, id: sel?.id ?? this.scene.selected, from: sel ? { ...sel.p } : this.world(p), view: [...this.view] };
+    this.drag = { start: p, moved: false, hit: !!hit, id: this.scene.grab && !hit ? null : sel?.id ?? this.scene.selected, from: sel ? { ...sel.p } : this.world(p), view: [...this.view] };
   }
 
   move(e) {
@@ -89,7 +90,7 @@ export class Stage {
     if (!d.moved) { d.moved = true; if (this.scene.movable && d.id) this.cb.begin(d.id); }
     if (this.scene.movable && d.id) {
       // Relativ rörelse: punkten följer fingret utan att gömmas under det.
-      const s = this.view[0]; this.showLoupe = true;
+      const s = this.view[0]; this.showLoupe = !this.scene.grab;
       this.cb.move(d.id, { x: d.from.x + dx / s, y: d.from.y + dy / s });
     } else {
       this.view[4] = d.view[4] + dx; this.view[5] = d.view[5] + dy; this.draw();
@@ -126,7 +127,8 @@ export class Stage {
     const pen = makePen(g);
     for (const q of s.points || []) {
       const p = apply(this.view, q.p), on = q.id === s.selected;
-      if (on) {
+      if (s.grab) pen.dot(p, on ? COLORS.level : COLORS.bl, on ? s.grab + 1.5 : s.grab);
+      else if (on) {
         g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.arc(p.x, p.y, 13, 0, 7); g.stroke();
         g.strokeStyle = COLORS.bl; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x, p.y, 13, 0, 7); g.stroke();
         pen.dot(p, COLORS.bl, 2);
