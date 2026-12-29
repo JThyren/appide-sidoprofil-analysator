@@ -155,8 +155,15 @@ function neckRect(p, f) {
 }
 const groupOf = (id) => (NOSE_IDS.includes(id) ? 'nose' : NECK_IDS.includes(id) ? 'neck' : '');
 const TAB_NEAR = { nose: 'nose', lower: 'neck', chin: 'neck' };
-// Vilken närbild som visas just nu: 'nose', 'neck' eller ''.
-const isNear = () => (step === 'morph' ? (S.near && TAB_NEAR[S.tab]) || '' : step === 'points' ? S.nearPts || '' : '');
+// Hela huvudet, med hjässa och nacke, så långt fotot räcker. Skallen skattas från örat och ögonhålan.
+function headRect(p, f, q = P) {
+  const r = faceRect(p, f), d = f.dir, U = faceLengthPx(p), c = [[0, 0], [q.src.width, 0], [0, q.src.height], [q.src.width, q.src.height]].map(([x, y]) => apply(f.m, { x, y }));
+  const x = [d * f.por.x - 1.45 * f.L, d * p.pn.x + 0.25 * U].map((v) => d * v).sort((a, b) => a - b), lo = (k) => Math.min(...c.map((o) => o[k])), hi = (k) => Math.max(...c.map((o) => o[k]));
+  const x0 = Math.max(x[0], lo('x')), x1 = Math.min(x[1], hi('x')), y0 = Math.max(f.por.y - 1.95 * f.L, lo('y')), h = Math.min(r.y + r.h, hi('y')) - y0;
+  // Luften som blir över i sidled hamnar framför ansiktet, så att knappen där inte täcker hakan.
+  const air = Math.max(0, Math.min(0.85 * ((h * stage.w) / stage.h - (x1 - x0)), (120 * h) / stage.h));
+  return { x: d > 0 ? x0 : x0 - air, y: y0, w: x1 - x0 + air, h };
+}
 function faceRect(p, f, pad = 0) {
   const U = faceLengthPx(p), back = f.dir * f.por.x - 0.12 * f.L - pad * U, front = f.dir * p.pn.x + (0.46 + pad) * U;
   const y = p.n.y - (0.42 + pad) * U, y1 = Math.max(p.pog.y + (0.33 + pad) * U, Math.min(p.c.y + (0.1 + pad) * U, p.pog.y + 0.6 * U), step === 'points' ? Math.min(p.nk.y + 0.08 * U, p.pog.y + 0.75 * U) : 0);
@@ -201,6 +208,15 @@ function placePoint(id, w) {
     for (const [k, part] of Object.entries(FOLLOW[id] || {})) if (!P.touched.has(k)) P.pts[k] = { x: P.pts[k].x + part * (to.x - was.x), y: P.pts[k].y + part * (to.y - was.y) };
     P.touched.add(id); P.ok.add(id); P.soft[id] = false;
   }
+}
+
+// Vart man har zoomat, räknat från örat, så att samma ställe visas på den andra sidan.
+function lookAt(v) {
+  if (!['points', 'analysis', 'morph'].includes(step) || !P) return null;
+  const f = frame(), z = stage.zoom;
+  if (v) { z.look({ x: f.por.x + f.dir * v.x * f.L, y: f.por.y + v.y * f.L }, v.s / f.L); return null; }
+  const g = z.goal;
+  return z.away ? { x: (f.dir * ((stage.w / 2 - g.x) / g.s - f.por.x)) / f.L, y: ((stage.h / 2 - g.y) / g.s - f.por.y) / f.L, s: g.s * f.L } : null;
 }
 
 let scene = null;
@@ -268,14 +284,15 @@ function buildScene() {
   const M = prepMorph(), a = result(), amt = morphPx(P, a), T = M.field.resolve(amt), on = T.any && !holding, p = on ? morphPoints(M.field, amt, M.p) : M.p;
   const sliders = MORPH_TABS[S.tab].sliders, grips = S.marks && !holding ? Object.keys(M.field.pull).filter((id) => Object.keys(M.field.pull[id]).every((k) => k in sliders)).map((id) => ({ id, p: p[id] })) : [];
   return {
-    image: on ? M.m.render(amt) : M.base, m: [1, 0, 0, 1, 0, 0], points: grips, movable: grips.length > 0, grab: isNear() ? 4 : 2.5, selected: S.pull,
+    image: on ? M.m.render(amt) : M.base, m: [1, 0, 0, 1, 0, 0], under: { image: P.src, m: M.f.m }, points: grips, movable: grips.length > 0, selected: S.pull,
+    grab: (s) => Math.max(2.5, Math.min(4, 1.2 + 1.1 * s * M.mm)),
     overlay(g, view) {
       const pen = makePen(g), at = (q) => apply(view, q), jaw = (q) => [M.f.por, q.go, q.me].map(at);
       if (S.marks && S.tab === 'implants') {
         if (on && (P.amt.angleV || P.amt.angleB)) pen.line(jaw(M.p), COLORS.level, { w: 1.2, dash: [4, 4], halo: 0.8 });
         pen.line(jaw(p), COLORS.nla, { w: 1.5 });
       }
-      if (on && S.marks && !isNear()) {
+      if (on && S.marks && view[0] * M.mm < 1.9) { // inte i närbild
         const y = at({ x: 0, y: T.top }).y;
         pen.line([{ x: 0, y }, { x: stage.w, y }], COLORS.level, { w: 1, dash: [4, 6], halo: 0.8 });
         pen.text('Oförändrat ovanför linjen', f.dir > 0 ? 12 : stage.w - 12, y - 12, COLORS.level, { align: f.dir > 0 ? 'left' : 'right' });
@@ -345,7 +362,7 @@ function render(light = false) {
   if (!P) return;
   if (light) { if (!frameReq) frameReq = requestAnimationFrame(() => { frameReq = 0; render(); }); return; }
   $('undo').hidden = !P.undo.length || !(['level', 'points', 'sclera'].includes(step));
-  $('compare').hidden = step !== 'morph'; $('full').hidden = !['level', 'points', 'analysis', 'morph'].includes(step); $('pane').classList.toggle('left', ['points', 'analysis', 'morph'].includes(step) && dirOf(P.calib.por, P.calib.or) < 0);
+  $('compare').hidden = step !== 'morph'; $('refit').textContent = step === 'morph' ? 'Hela huvudet' : 'Återställ zoom'; $('full').hidden = !['level', 'points', 'analysis', 'morph'].includes(step); $('pane').classList.toggle('left', ['points', 'analysis', 'morph'].includes(step) && dirOf(P.calib.por, P.calib.or) < 0);
   if (step === 'morph') drawTools('');
   document.body.toggleAttribute('data-noimg', step === 'sclera' && !P.eye.src[P.eye.shot]);
   drawToggle();
@@ -380,7 +397,7 @@ function drawToggle() {
     toggles[s].classList.toggle('add', !q);
   }
 }
-for (const s of SIDES) toggles[s].onclick = () => { if (!S.sides[s]) go('photo'); else if (s !== S.side) { use(s); enter(); } };
+for (const s of SIDES) toggles[s].onclick = () => { if (!S.sides[s]) go('photo'); else if (s !== S.side) { const v = lookAt(); use(s); enter(); if (v) lookAt(v); } };
 
 const slots = Object.fromEntries(SIDES.map((s) => {
   const { name, low, dir } = SIDE[s], ns = 'http://www.w3.org/2000/svg';
@@ -440,10 +457,11 @@ function panelLevel() {
 }
 
 const listed = (ids) => ids.map((id) => POINTS[id].name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' och $1');
-// Väljs punkten i listan zoomar bilden till näsan, eller tillbaka till hela profilen.
+// Väljs punkten i listan zoomar bilden till näsan, eller tillbaka till hela profilen. Har man zoomat själv
+// ligger bilden kvar, och flyttas bara om punkten annars hamnar utanför.
 function pickPoint(id) {
   const near = groupOf(id), turn = near !== (S.nearPts || '');
-  P.psel = id; S.nearPts = near; if (turn) fitStage(); render();
+  P.psel = id; S.nearPts = near; if (turn && !stage.zoom.away) fitStage(true); else if (stage.zoom.away) stage.reveal(apply(frame().m, P.pts[id])); render();
 }
 function panelPoints() {
   const ids = Object.keys(POINTS), soft = ids.filter((id) => P.soft[id]);
@@ -547,7 +565,7 @@ function panelMorph() {
   const tab = MORPH_TABS[S.tab], box = $('sliders'), keep = $('morph-tabs').scrollLeft;
   $('morph-tabs').replaceChildren(...Object.entries(MORPH_TABS).map(([id, t]) => {
     const used = moves(P.amt).some((k) => k in t.sliders);
-    const b = el('button', { type: 'button', role: 'tab', textContent: t.name + (used ? ' •' : ''), onclick: () => { const near = isNear(); S.tab = id; if (near !== isNear()) fitStage(); render(); const now = $('morph-tabs').querySelector('[aria-selected=true]'); now.focus({ preventScroll: true }); now.scrollIntoView({ block: 'nearest', inline: 'center' }); } });
+    const b = el('button', { type: 'button', role: 'tab', textContent: t.name + (used ? ' •' : ''), onclick: () => { S.tab = id; render(); const now = $('morph-tabs').querySelector('[aria-selected=true]'); now.focus({ preventScroll: true }); now.scrollIntoView({ block: 'nearest', inline: 'center' }); } });
     if (used) b.setAttribute('aria-label', `${t.name}, ändrad`);
     b.setAttribute('aria-selected', S.tab === id); return b;
   }));
@@ -586,6 +604,12 @@ const tile = (q, size, scale, after, { marks = true, ghost = marks, lines = null
   }, [q.src, m.f.m]);
 };
 
+// Samma sak i helskärm: börjar i rutans utsnitt men har hela fotot, så att man kan zooma ut till hela huvudet.
+function wholeScene(q, after) {
+  const m = prepMorph(q), a = result(q), px = morphPx(q, a), on = after && moved(q.amt), p = on ? morphPoints(m.field, px, m.p) : m.p, T = m.field.resolve(px), lines = morphLines(a);
+  return { rect: faceRect(m.p, m.f), image: on ? m.m.render(px) : m.base, m: [1, 0, 0, 1, 0, 0], under: { image: q.src, m: m.f.m }, points: [], overlay(g, view) { if (on && S.marks) drawGhost(m, T, makePen(g), view); drawLines(g, view, p, a, lines, { values: false, dots: S.marks }); } };
+}
+
 // ---------- Stor bild och riktvärden ----------
 
 const stamp = () => new Date().toLocaleDateString('sv-SE'), shotDate = (demo) => stamp() + (demo ? ' (exempel)' : '');
@@ -606,7 +630,7 @@ function bigPhoto(side) {
 function pickLine(k, on) { if (on) { S.linesOn = true; S.info = k; } else if (S.info === k) S.info = ''; }
 // n: '' för fotona och '3' för 3D-läget.
 function drawTools(n) {
-  if (!n) { $('show-near').hidden = !TAB_NEAR[S.tab]; $('show-near').textContent = S.near ? 'Hela profilen' : 'Närbild'; }
+  if (!n) { $('show-near').hidden = !TAB_NEAR[S.tab]; }
   $(`show-marks${n}`).textContent = S.marks ? 'Dölj punkter' : 'Visa punkter';
   $(`show-lines${n}`).textContent = S.linesOn && S.lines.size ? 'Dölj linjer' : 'Visa linjer';
 }
@@ -637,7 +661,7 @@ function panelBoth() {
   $('both-pics').replaceChildren(...list.map(({ side, q }) => {
     const c = tile(q, PAIR, 2.4, !S.before, { marks: S.marks, lines: morphLines(result(q)) }); c.setAttribute('role', 'img');
     c.setAttribute('aria-label', `${SIDE[side].name} sida${S.before || !moved(q.amt) ? ', original' : ', med dina ändringar'}`);
-    return el('figure', {}, zoomable(c, { sharp: () => tile(q, PAIR, 6, !S.before, { marks: S.marks, lines: morphLines(result(q)) }) }), el('figcaption', { textContent: `${SIDE[side].name} sida` }), el('button', { type: 'button', textContent: moved(q.amt) ? 'Ändra' : 'Testa ändringar', onclick: () => go('morph', side) }),
+    return el('figure', {}, zoomable(c, { scene: () => wholeScene(q, !S.before) }), el('figcaption', { textContent: `${SIDE[side].name} sida` }), el('button', { type: 'button', textContent: moved(q.amt) ? 'Ändra' : 'Testa ändringar', onclick: () => go('morph', side) }),
       ...(moved(q.amt) ? [el('button', { type: 'button', className: 'big-one', textContent: 'Spara stor bild', onclick: () => bigPhoto(side) })] : []));
   }));
   $('both-changes').hidden = !any;
@@ -768,15 +792,16 @@ function next() {
   return go(to, wait || pending(to));
 }
 
-function fitStage() {
-  if (step === 'level') stage.fit({ x: 0, y: 0, w: P.src.width, h: P.src.height });
+// Utgångsläget i varje steg. Bilden flyttas bara när steget byts eller när man ber om det.
+function fitStage(glide = false) {
+  if (step === 'level') stage.fit({ x: 0, y: 0, w: P.src.width, h: P.src.height }, 'free', glide);
   else if (step === 'sclera') {
     const E = P.eye, src = E.src[E.shot], { por, or } = E.pts[E.shot]; if (!src) return;
     if (por && or && (E.sel === 'iris' || E.sel === 'lid')) {
       const L = Math.hypot(or.x - por.x, or.y - por.y);
-      stage.fit({ x: or.x - 0.25 * L, y: or.y - 0.44 * L, w: 0.5 * L, h: 0.46 * L });
-    } else stage.fit({ x: 0, y: 0, w: src.width, h: src.height });
-  } else if (['points', 'analysis', 'morph'].includes(step)) { const f = frame(), p = mapPts(f.m); const near = isNear(); stage.fit(near === 'nose' ? noseRect(p) : near ? neckRect(p, f) : faceRect(p, f, step === 'points' ? -0.06 : 0)); }
+      stage.fit({ x: or.x - 0.25 * L, y: or.y - 0.44 * L, w: 0.5 * L, h: 0.46 * L }, 'free', glide);
+    } else stage.fit({ x: 0, y: 0, w: src.width, h: src.height }, 'free', glide);
+  } else if (['points', 'analysis', 'morph'].includes(step)) { const f = frame(), p = mapPts(f.m), near = step === 'points' && S.nearPts; stage.fit(step === 'morph' ? headRect(p, f) : near === 'nose' ? noseRect(p) : near ? neckRect(p, f) : faceRect(p, f, step === 'points' ? -0.06 : 0), 'free', glide); }
 }
 
 // Visa att bilden rätas upp, i stället för att bara byta den.
@@ -845,7 +870,7 @@ $('eye-demo').onclick = () => {
 };
 $('eye-clear').onclick = () => { P.eye.src[P.eye.shot] = null; P.eye.pts[P.eye.shot] = {}; P.eye.sel = 'por'; P.undo = []; render(); };
 $('undo').onclick = undo;
-$('refit').onclick = fitStage;
+$('refit').onclick = () => fitStage(true);
 // Bildytan i helskärm, med samma punkter och knappar som annars.
 const REST = ['header', 'footer', '#panel', '#sides'].map((q) => document.querySelector(q));
 function setFull(on) {
@@ -855,7 +880,7 @@ function setFull(on) {
 }
 $('full').onclick = () => setFull(!document.body.hasAttribute('data-full'));
 addEventListener('keydown', (e) => { if (e.key === 'Escape') setFull(false); });
-$('show-near').onclick = () => { S.near = !S.near; fitStage(); render(); };
+$('show-near').onclick = () => { const M = prepMorph(); stage.show(TAB_NEAR[S.tab] === 'nose' ? noseRect(M.p) : neckRect(M.p, M.f)); };
 $('next-pt').onclick = () => {
   const ids = Object.keys(POINTS); P.ok.add(P.psel); P.soft[P.psel] = false;
   const i = ids.indexOf(P.psel), rest = [...ids.slice(i + 1), ...ids.slice(0, i)];

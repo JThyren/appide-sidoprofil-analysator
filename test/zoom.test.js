@@ -47,10 +47,33 @@ test('dubbeltryck zoomar in mot punkten och nästa går tillbaka', () => {
 });
 
 test('en hög bild börjar i full bredd och går att zooma ut till hela', () => {
-  const z = new Zoom(() => {}), page = { x: 0, y: 0, w: 100, h: 300 }; z.fit({ w: 100, h: 150 }, { x: 0, y: 0, w: 100, h: 150 }, page, true);
+  const z = new Zoom(() => {}), page = { x: 0, y: 0, w: 100, h: 300 }; z.fit({ w: 100, h: 150 }, { x: 0, y: 0, w: 100, h: 150 }, page, 'whole');
   near(z.s, 1); near(z.y, 0); near(z.min, 0.5); z.shift(0, -500); near(z.y, -150); z.by({ x: 50, y: 75 }, 0.1); near(z.s, 0.5); near(z.x, 25); near(z.y, 0);
 });
 
 test('motståndet börjar mjukt och når aldrig förbi ytan', () => {
   near(soft(5, [0, 10], 100), 5); near(soft(11, [0, 10], 100), 10.55, 0.01); assert.ok(soft(1e6, [0, 10], 100) < 110 && soft(-1e6, [0, 10], 100) > -100);
+});
+
+test('fritt läge: bilden stannar där man släpper den, även mindre än ytan', () => {
+  const z = new Zoom(() => {}), photo = { x: -100, y: -100, w: 400, h: 400 }; z.fit(port, rect, photo, 'free'); near(z.s, 2);
+  z.grab({ x: 100, y: 100 }, { x: 300, y: 100 }, 0); z.follow({ x: 180, y: 120 }, { x: 260, y: 120 }, 16); near(z.s, 0.8); const { x, y } = z;
+  z.release(400); run(); near(z.s, 0.8, 1e-9); near(z.x, x, 1e-6); near(z.y, y, 1e-6); assert.ok(z.away);
+  z.grab({ x: 100, y: 100 }, null, 1000); z.follow({ x: 130, y: 60 }, null, 1016); const dropped = [z.x, z.y]; z.release(1400); run(); near(z.x, dropped[0], 1e-6); near(z.y, dropped[1], 1e-6);
+});
+
+test('fritt läge: bilden går inte att tappa bort', () => {
+  const z = new Zoom(() => {}), photo = { x: -100, y: -100, w: 400, h: 400 }; z.fit(port, rect, photo, 'free');
+  z.shift(9999, 9999); const c = at(z, { x: 200, y: 100 }); near(c.x, -100); near(c.y, -100); z.by({ x: 200, y: 100 }, 1e-6); near(z.s, 0.6 * 0.5); // 0.5: hela fotot syns
+});
+
+test('byter ytan storlek ligger samma ställe kvar mitt i', () => {
+  const z = new Zoom(() => {}), photo = { x: -100, y: -100, w: 400, h: 400 }; z.fit(port, rect, photo, 'free'); z.by({ x: 120, y: 40 }, 2.5);
+  const c = at(z, { x: 200, y: 100 }); z.resize({ w: 400, h: 800 }); const d = at(z, { x: 200, y: 400 }); near(c.x, d.x, 1e-6); near(c.y, d.y, 1e-6); near(z.s, 4 * 2.5);
+  z.put(z.home); z.resize(port); assert.equal(z.away, false); near(z.s, 2);
+});
+
+test('på väg hem räknas som hemma, så att ett sidbyte mitt i inte fastnar halvvägs', () => {
+  const z = make(box); z.by({ x: 200, y: 100 }, 3); assert.ok(z.away); z.glide(z.home); run(3); assert.equal(z.away, false); assert.ok(z.s > z.home.s * 1.05, 'fortfarande på väg');
+  z.grab({ x: 200, y: 100 }, null, 0); assert.ok(z.away); // fingret stoppar resan
 });

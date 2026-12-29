@@ -3,7 +3,7 @@ import { apply, invert } from './geometry.js';
 import { makePen, COLORS } from './overlay.js';
 import { Zoom } from './zoom.js';
 
-const mul = (a, b) => [
+export const mul = (a, b) => [
   a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1],
   a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
   a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5],
@@ -14,7 +14,7 @@ export class Stage {
     this.c = canvas; this.g = canvas.getContext('2d'); this.cb = cb;
     this.zoom = new Zoom(() => this.draw(), () => matchMedia('(prefers-reduced-motion: reduce)').matches); this.rect = null;
     this.scene = null; this.touch = new Map(); this.drag = null; this.showLoupe = false;
-    this.ro = new ResizeObserver(() => { const { w, h } = this; this.size(); if (w !== this.w || h !== this.h) this.refit(); else this.draw(); });
+    this.ro = new ResizeObserver(() => { const { w, h } = this; this.size(); if (this.rect && this.w && (w !== this.w || h !== this.h)) { if (this.zoom.port) this.zoom.resize({ w: this.w, h: this.h }); else this.fit(this.rect); } else this.draw(); });
     this.ro.observe(canvas.parentElement);
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
@@ -34,12 +34,18 @@ export class Stage {
     this.c.width = Math.max(1, Math.round(b.width * r)); this.c.height = Math.max(1, Math.round(b.height * r));
   }
 
-  // rect i världskoordinater: {x, y, w, h}. whole: det går att zooma ut till hela bilden.
-  fit(rect, whole = false) { this.rect = rect; this.whole = whole; this.refit(); }
-  refit() { if (this.rect && this.w) this.zoom.fit({ w: this.w, h: this.h }, this.rect, this.area(), this.whole); }
+  // rect i världskoordinater: {x, y, w, h}. mode: se Zoom.fit. glide: glid dit i stället för att hoppa.
+  fit(rect, mode = 'free', glide = false) {
+    const z = this.zoom, { s, x, y } = z; this.rect = rect; if (!this.w) return;
+    z.fit({ w: this.w, h: this.h }, rect, this.area(), mode); if (glide) { z.put({ s, x, y }); z.glide(z.home); }
+  }
+  // Flyttar bilden bara om punkten ligger utanför den.
+  reveal(q) { const z = this.zoom, p = apply(this.view, q); if (p.x < 24 || p.y < 24 || p.x > this.w - 24 || p.y > this.h - 24) z.glide(z.inside({ s: z.s, x: this.w / 2 - q.x * z.s, y: this.h / 2 - q.y * z.s })); }
+  // Visar ett utsnitt utan att ändra utgångsläget.
+  show(rect) { const z = this.zoom, s = Math.min(this.w / rect.w, this.h / rect.h); z.glide(z.inside({ s, x: this.w / 2 - (rect.x + rect.w / 2) * s, y: this.h / 2 - (rect.y + rect.h / 2) * s })); }
   // Hela bilden i världskoordinater, så långt går det att panorera.
   area() {
-    const s = this.scene; if (!s?.image) return this.rect;
+    const s = this.scene && (this.scene.under || this.scene); if (!s?.image) return this.rect;
     const w = s.image.naturalWidth || s.image.width, h = s.image.naturalHeight || s.image.height, c = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => apply(s.m, { x, y }));
     const x = Math.min(...c.map((q) => q.x)), y = Math.min(...c.map((q) => q.y));
     return { x, y, w: Math.max(...c.map((q) => q.x)) - x, h: Math.max(...c.map((q) => q.y)) - y };
@@ -47,7 +53,7 @@ export class Stage {
   get view() { const z = this.zoom; return [z.s, 0, 0, z.s, z.x, z.y]; }
 
   // scene: { image, m (bild→värld), points:[{id, p, label, soft}], selected, movable, overlay(g, view) }
-  // grab: punkterna flyttas bara när man träffar dem, annars flyttas bilden. Talet är punkternas storlek.
+  // grab: punkterna flyttas bara när man träffar dem, annars flyttas bilden. grab(skala) ger punkternas storlek.
   set(scene) { this.scene = scene; if (this.rect) this.zoom.reach(this.area()); this.draw(); }
 
   pos(e) { const b = this.c.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
@@ -70,7 +76,7 @@ export class Stage {
     // sticky: tätt sittande punkter. Den valda har företräde, och en osatt punkt kan sättas intill en annan.
     if (this.scene.sticky && (!now || Math.hypot(near.x - p.x, near.y - p.y) < 30)) hit = now || null;
     else if (this.scene.movable) {
-      let bd = this.scene.grab ? 24 : 30; // den valda har ett litet försprång
+      let bd = this.scene.grab ? 6 * this.scene.grab(this.view[0]) : 30; // den valda har ett litet försprång
       for (const q of this.scene.points) { const s = apply(this.view, q.p), d = Math.hypot(s.x - p.x, s.y - p.y) - (q === now ? 8 : 0); if (d < bd) { bd = d; hit = q; } }
       if (hit && hit.id !== this.scene.selected) this.cb.select(hit.id);
     }
@@ -117,7 +123,8 @@ export class Stage {
 
   paint(g, view) {
     const { scene: s } = this;
-    g.save(); g.transform(...mul(view, s.m)); g.imageSmoothingQuality = 'high'; g.drawImage(s.image, 0, 0); g.restore();
+    // under: hela fotot, bakom en bild som bara täcker en del av det.
+    for (const q of [s.under, s]) if (q) { g.save(); g.transform(...mul(view, q.m)); g.imageSmoothingQuality = 'high'; g.drawImage(q.image, 0, 0); g.restore(); }
   }
 
   draw() {
@@ -130,7 +137,7 @@ export class Stage {
     const pen = makePen(g);
     for (const q of s.points || []) {
       const p = apply(this.view, q.p), on = q.id === s.selected;
-      if (s.grab) pen.dot(p, on ? COLORS.level : COLORS.bl, on ? s.grab + 1.5 : s.grab);
+      if (s.grab) { const r = s.grab(this.view[0]); pen.dot(p, on ? COLORS.level : COLORS.bl, on ? r + 1.5 : r); }
       else if (on) {
         g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.arc(p.x, p.y, 13, 0, 7); g.stroke();
         g.strokeStyle = COLORS.bl; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x, p.y, 13, 0, 7); g.stroke();

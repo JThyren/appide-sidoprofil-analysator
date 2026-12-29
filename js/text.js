@@ -226,7 +226,7 @@ export const MORPH_TABS = {
       colum: ['Näspelaren', 'Högre upp', 'Längre ned', ''],
       root: ['Näsroten', 'Djupare', 'Högre', 'Barcelona Line börjar i näsroten, så linjen flyttas med.'],
     },
-    notes: ['Du kan också dra direkt i de större punkterna i bilden. Tryck på Närbild först, så är det lättare att träffa rätt.', 'Reglagen visar hur huden flyttas, inte vad en operation kan ge. Näsans bredd och näsborrarna framifrån syns inte från sidan.'],
+    notes: ['Du kan också dra direkt i de större punkterna i bilden. Zooma in eller tryck på Närbild först, så är det lättare att träffa rätt.', 'Reglagen visar hur huden flyttas, inte vad en operation kan ge. Näsans bredd och näsborrarna framifrån syns inte från sidan.'],
   },
   upper: {
     name: 'Överkäke',
@@ -256,7 +256,7 @@ export const MORPH_TABS = {
       fold: ['Hakveckets djup', 'Grundare', 'Djupare', ''],
       tight: ['Hur lätt huden stramas', 'Lite', 'Mycket', 'Gäller när hakan flyttas. Hud, fett och ålder gör att det skiljer mycket mellan personer.'],
     },
-    notes: ['Du kan också dra direkt i de större punkterna i bilden: haktipp, hakveck, under hakan och halsvinkel. Tryck på Närbild för att se hela halsen.', 'Flyttas hakan framåt sträcks huden mellan haka och hals. Flyttas den bakåt blir huden lösare. Hur skarp vinkeln blir skiljer mycket mellan personer.'],
+    notes: ['Du kan också dra direkt i de större punkterna i bilden: haktipp, hakveck, under hakan och halsvinkel. Tryck på Närbild för att se halsen större.', 'Flyttas hakan framåt sträcks huden mellan haka och hals. Flyttas den bakåt blir huden lösare. Hur skarp vinkeln blir skiljer mycket mellan personer.'],
   },
   implants: {
     name: 'Implantat', need: ['co', 'ch', 'me', 'go'],

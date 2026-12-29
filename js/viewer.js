@@ -1,5 +1,5 @@
 // En bild i helskärm: nyp, dra, dubbeltryck och svep ned för att stänga, som i Foton på iPhone.
-import { Stage } from './stage.js';
+import { Stage, mul } from './stage.js';
 
 const $ = (id) => document.getElementById(id), W = 1000; // bildens bredd i världskoordinater
 const sizeOf = (i) => [i.naturalWidth || i.width, i.naturalHeight || i.height];
@@ -29,17 +29,22 @@ function close() {
 }
 
 // node: bilden på sidan. source(): originalet, om det på sidan är en miniatyr. sharp(): en skarpare
-// version med samma form, som får ta lite tid. fingers: två pekhändelser som redan är nere.
-function open(node, { source, sharp, back }, fingers) {
+// version med samma form, som får ta lite tid. scene(): i stället för en bild, en scen för bildytan med
+// utsnittet i rect. Då finns hela fotot med, även det som inte syns på sidan. fingers: två pekhändelser som redan är nere.
+function open(node, { source, sharp, scene, back }, fingers) {
   if (!stage) make();
   const host = node.closest('dialog') || document.body; if ($('viewer').parentElement !== host) host.append($('viewer'));
   $('viewer').hidden = false; $('viewer-pic').setAttribute('aria-label', node.getAttribute('aria-label') || node.alt || 'Bild'); live = { node, back };
   // En kopia, så att bilden finns kvar även om sidan ritar om sig.
-  let image = source?.();
-  if (!image) { const [w, h] = sizeOf(node); image = document.createElement('canvas'); image.width = w; image.height = h; image.getContext('2d').drawImage(node, 0, 0, w, h); }
-  const [iw, ih] = sizeOf(image), H = (W * ih) / iw; stage.size(); stage.scene = sceneOf(image);
+  let image = source?.(), H = 0; const own = scene?.();
+  if (!image && !own) { const [w, h] = sizeOf(node); image = document.createElement('canvas'); image.width = w; image.height = h; image.getContext('2d').drawImage(node, 0, 0, w, h); }
+  stage.size();
+  if (own) {
+    const [w, h] = sizeOf(node), r = own.rect, k = W / (w / Math.min(w / r.w, h / r.h)), at = [k, 0, 0, k, W / 2 - (r.x + r.w / 2) * k, 0]; H = (W * h) / w; at[5] = H / 2 - (r.y + r.h / 2) * k;
+    stage.scene = { ...own, m: mul(at, own.m), under: { ...own.under, m: mul(at, own.under.m) }, overlay: (g, view) => own.overlay(g, mul(view, at)) };
+  } else { const [w, h] = sizeOf(image); H = (W * h) / w; stage.scene = sceneOf(image); }
   // Höga bilder, som kortet, börjar i full bredd. Övriga visas hela.
-  const tall = H / W > (1.15 * stage.h) / stage.w; stage.fit({ x: 0, y: 0, w: W, h: tall ? (W * stage.h) / stage.w : H }, true);
+  const tall = H / W > (1.15 * stage.h) / stage.w; stage.fit({ x: 0, y: 0, w: W, h: tall ? (W * stage.h) / stage.w : H }, 'whole');
   const b = node.getBoundingClientRect(), s = Math.min(b.width / W, b.height / H), o = $('viewer-pic').getBoundingClientRect(), home = stage.zoom.home;
   stage.zoom.put({ s, x: b.left + (b.width - W * s) / 2 - o.left, y: b.top + (b.height - H * s) / 2 - o.top });
   if (fingers) { for (const e of fingers) stage.down(e); addEventListener('touchend', function up(e) { if (e.touches.length) return; removeEventListener('touchend', up, true); seal(); }, true); } else { stage.zoom.glide(home); seal(); }
@@ -49,8 +54,8 @@ function open(node, { source, sharp, back }, fingers) {
 }
 
 // Gör en bild på sidan möjlig att öppna: tryck på den, nyp i den eller använd knappen i hörnet.
-export function zoomable(node, { source, sharp } = {}) {
-  const box = document.createElement('div'), more = document.createElement('button'), at = new Map(), o = { source, sharp, back: more };
+export function zoomable(node, { source, sharp, scene } = {}) {
+  const box = document.createElement('div'), more = document.createElement('button'), at = new Map(), o = { source, sharp, scene, back: more };
   box.className = 'zoomy'; more.type = 'button'; more.className = 'grow'; more.setAttribute('aria-label', 'Visa bilden i helskärm'); more.append($('i-grow').content.cloneNode(true));
   if (node.isConnected) node.replaceWith(box); box.append(node, more);
   node.onclick = more.onclick = () => { if (!live) open(node, o); };

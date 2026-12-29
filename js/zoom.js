@@ -15,23 +15,35 @@ const union = (a, b) => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); 
 
 export class Zoom {
   // paint: ritar om. calm: () => true när rörelser ska hoppas över.
-  constructor(paint, calm = () => false) { Object.assign(this, { paint, calm, s: 1, x: 0, y: 0, raf: 0, hold: null, home: null }); }
+  constructor(paint, calm = () => false) { Object.assign(this, { paint, calm, s: 1, x: 0, y: 0, raf: 0, to: null, hold: null, home: null }); }
 
   // port: ytans storlek. rect: det som syns från början. box: allt man kan panorera över.
-  // whole: det går att zooma ut tills hela box syns, annars är utgångsläget minst.
-  fit(port, rect, box = rect, whole = false) {
-    this.stop(); this.hold = null; this.port = port; this.rect = rect; this.box = union(rect, box);
+  // mode: '' = utgångsläget är minst, 'whole' = det går att zooma ut tills hela box syns,
+  // 'free' = bilden stannar där man släpper den, även mindre än ytan och vid sidan av mitten.
+  fit(port, rect, box = rect, mode = '') {
+    this.stop(); this.hold = null; this.port = port; this.rect = rect; this.box = union(rect, box); this.free = mode === 'free';
     const s = Math.min(port.w / rect.w, port.h / rect.h);
-    this.base = s; this.max = s * MOST; this.min = whole ? Math.min(s, port.w / this.box.w, port.h / this.box.h) : s;
+    this.base = s; this.max = s * MOST; this.min = mode ? Math.min(s, port.w / this.box.w, port.h / this.box.h) * (this.free ? 0.6 : 1) : s;
     this.home = { s, x: port.w / 2 - (rect.x + rect.w / 2) * s, y: port.h / 2 - (rect.y + rect.h / 2) * s };
     this.put(this.home);
   }
   reach(box) { if (this.rect) this.box = union(this.rect, box); }
+  // Ytan byter storlek, t.ex. till helskärm: samma ställe mitt i och lika mycket inzoomat.
+  resize(port) {
+    const { away, base, port: old, rect, box } = this, { s, x, y } = this.goal, c = { x: (old.w / 2 - x) / s, y: (old.h / 2 - y) / s };
+    this.fit(port, rect, box, this.free ? 'free' : this.min < base ? 'whole' : ''); if (away) this.look(c, (s / base) * this.base);
+  }
+  // Punkten c (i världen) mitt i ytan, i skalan s.
+  look(c, s = this.s) { this.put(this.inside({ s: clamp(s, [this.min, this.max]), x: this.port.w / 2 - c.x * s, y: this.port.h / 2 - c.y * s })); }
   put({ s, x, y }) { this.s = s; this.x = x; this.y = y; this.paint(); }
-  get away() { const h = this.home; return !!h && (Math.abs(this.s / h.s - 1) > 1e-3 || Math.abs(this.x - h.x) > 2 || Math.abs(this.y - h.y) > 2); }
+  // Där bilden ligger, eller är på väg att hamna om den glider.
+  get goal() { return this.to || this; }
+  get away() { const h = this.home, g = this.goal; return !!h && (Math.abs(g.s / h.s - 1) > 1e-3 || Math.abs(g.x - h.x) > 2 || Math.abs(g.y - h.y) > 2); }
 
   // Tillåtna lägen i skalan s. Bilden ska fylla ytan om den är större, annars ligga mitt i.
+  // I fritt läge räcker det att någon del av bilden finns mitt i ytan.
   limits(s = this.s) {
+    if (this.free) { const { port: q, box: b } = this; return { x: [q.w / 2 - (b.x + b.w) * s, q.w / 2 - b.x * s], y: [q.h / 2 - (b.y + b.h) * s, q.h / 2 - b.y * s] }; }
     const axis = (W, a, size, r, rs) => {
       const c = W / 2 - (s < this.base * 0.999 ? a + size / 2 : r + rs / 2) * s;
       return size * s <= W + 0.5 ? [c, c] : s < this.base * 0.999 ? [W - (a + size) * s, -a * s] : [Math.min(W - (a + size) * s, c), Math.max(-a * s, c)];
@@ -75,17 +87,17 @@ export class Zoom {
   }
   glide(to, ms = 280) {
     this.stop(); if (this.calm()) { this.put(to); return; }
-    const from = { s: this.s, x: this.x, y: this.y }, k = to.s / from.s, still = Math.abs(k - 1) < 1e-4; let t0 = 0;
+    this.to = to; const from = { s: this.s, x: this.x, y: this.y }, k = to.s / from.s, still = Math.abs(k - 1) < 1e-4; let t0 = 0;
     const tick = (now) => {
       t0 ||= now; const u = Math.min(1, (now - t0) / ms), e = 1 - (1 - u) ** 3;
-      if (u >= 1) { this.raf = 0; this.put(to); return; }
+      if (u >= 1) { this.raf = 0; this.to = null; this.put(to); return; }
       // Läget följer skalan, så att punkten under fingret står still på vägen.
       const s = from.s * k ** e, w = still ? e : (s - from.s) / (to.s - from.s);
       this.raf = requestAnimationFrame(tick); this.put({ s, x: from.x + (to.x - from.x) * w, y: from.y + (to.y - from.y) * w });
     };
     this.raf = requestAnimationFrame(tick);
   }
-  stop() { if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; }
+  stop() { if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; this.to = null; }
 
   // Dubbeltryck: in mot punkten, eller tillbaka om man redan har zoomat.
   double(p) { this.glide(this.s > this.base * 1.05 || this.s < this.base * 0.95 ? this.home : this.inside(this.around(p, this.base * GROW))); }
