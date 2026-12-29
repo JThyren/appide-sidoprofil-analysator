@@ -296,7 +296,7 @@ export function makeMorpher(canvas, field) {
         }
       }
       // 3. Pixlarna, ruta för ruta. Orörda rutor behåller originalet exakt.
-      const buf = octx.createImageData(W, h), d8 = buf.data;
+      const buf = octx.createImageData(W, h), d8 = buf.data, [red, blue] = T.warm ? [0.88, 1.08] : [1, 1]; // skuggor på hud drar åt rött
       d8.set(s8.subarray(y0 * W * 4, (y1 + 1) * W * 4));
       for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
         const k = j * nx + i;
@@ -311,9 +311,9 @@ export function makeMorpher(canvas, field) {
             const cx = clamp(x, 0, W - 1.001), cy = clamp(y, 0, H - 1.001), a = cx | 0, b = cy | 0, fx = cx - a, fy = cy - b;
             const p = (b * W + a) * 4, r = p + W * 4;
             const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-            d8[o] = (s8[p] * w00 + s8[p + 4] * w10 + s8[r] * w01 + s8[r + 4] * w11) * g;
+            d8[o] = (s8[p] * w00 + s8[p + 4] * w10 + s8[r] * w01 + s8[r + 4] * w11) * (1 + (g - 1) * red);
             d8[o + 1] = (s8[p + 1] * w00 + s8[p + 5] * w10 + s8[r + 1] * w01 + s8[r + 5] * w11) * g;
-            d8[o + 2] = (s8[p + 2] * w00 + s8[p + 6] * w10 + s8[r + 2] * w01 + s8[r + 6] * w11) * g;
+            d8[o + 2] = (s8[p + 2] * w00 + s8[p + 6] * w10 + s8[r + 2] * w01 + s8[r + 6] * w11) * (1 + (g - 1) * blue);
             d8[o + 3] = s8[p + 3] * w00 + s8[p + 7] * w10 + s8[r + 3] * w01 + s8[r + 7] * w11;
           }
         }

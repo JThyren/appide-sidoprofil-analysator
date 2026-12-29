@@ -7,7 +7,7 @@ export const DEMO_SHIFT = 4, DEMO_CHEEK = 3.5;
 const S = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const G = (x, y, cx, cy, rx, ry) => Math.exp(-(((x - cx) / rx) ** 2) - ((y - cy) / ry) ** 2);
 // Mjuk kurva genom stödpunkter [y, värde…], ordnade uppifrån och ned (y uppåt).
-function curve(keys, col = 1) {
+export function curve(keys, col = 1) {
   const n = keys.length, m = keys.map((k, i) => { const a = keys[Math.max(0, i - 1)], b = keys[Math.min(n - 1, i + 1)]; return (b[col] - a[col]) / (b[0] - a[0]); });
   return (y) => {
     if (y >= keys[0][0]) return keys[0][col]; if (y <= keys[n - 1][0]) return keys[n - 1][col];
@@ -25,7 +25,8 @@ const FORM = [
   [-29, 69, -80, 94, 11], [-36, 67.5, -78, 95, 15], [-45, 65, -75, 94.5, 24], [-57, 61.5, -71, 92, 23], [-66.5, 58.5, -68, 87.5, 20], [-77, 55, -66, 86.5, 19], [-82, 53.5, -65, 86, 19],
   [-89, 52, -64, 84, 20], [-95, 51.5, -64, 79, 24], [-98, 51.5, -63, 68, 30], [-101, 51.5, -63, 55.5, 30], [-106, 52, -63, 47, 30], [-115, 53, -63, 43, 30], [-135, 55, -64, 41, 30], [-160, 60, -66, 42, 30], [-185, 74, -70, 50, 30],
 ];
-const zMid = curve(PROFILE), half = curve(FORM, 1), rear = curve(FORM, 2), front = curve(FORM, 3), broad = curve(FORM, 4);
+export const zMid = curve(PROFILE), front = curve(FORM, 3), broad = curve(FORM, 4); // även grunden för reliefen i relief.js
+const half = curve(FORM, 1), rear = curve(FORM, 2);
 
 const slide = (y, z) => S(-33, -72, y) * (1 - S(-96, -140, y)) * S(5, 60, z); // hakans förskjutning i sidled
 

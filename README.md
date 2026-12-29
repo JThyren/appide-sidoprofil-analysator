@@ -15,6 +15,8 @@ Kamera, vattenpass och offline-läge kräver HTTPS eller `localhost`. GitHub Pag
 
 Foto → Vågrät → Punkter → Analys → Testa → Jämför → Kort. Användaren tar en bild av höger och en av vänster sida. Varje sida har egen vågrätning, egna punkter, egna reglage och egen ångra-historik, och växlas med knapparna ovanför bilden. Alla bilder går att nypa, dra och dubbeltrycka i som i Foton på iPhone. Bildytan kan visas i helskärm med punkter och knappar kvar. Ett nyp flyttar aldrig en punkt. I Testa ändras näsa, haka och hals del för del, med reglage eller genom att dra i punkterna. Det går att lägga på en eller flera referenslinjer medan reglagen dras, dölja punkter och linjer var för sig och spara en stor bild med originalet och en sammanfattning. Infoknappen visar varje linjes riktvärde som ett fält i den egna profilen. Jämför visar ändringarna på båda sidorna och hur originalbilderna skiljer sig åt. Det går att fortsätta med bara en sida.
 
+**Framifrån:** Foto → Punkter → Testa. Användaren trycker ut pupiller, mun och haka, och appen föreslår tolv punkter till. Sedan går det att ändra underkäke, haka, käkvinklar, kindben och överkäke, parvis eller per sida, med reglage eller genom att dra i punkterna. En framflyttning visas som ljus och skugga, och ljuset går att dra åt olika håll. Ändringarna från sidobilderna går att hämta, och resultatet kommer med på kortet.
+
 **3D:** Skanning → Rikta in → Punkter → 3D → Kort. Huvudet skannas med en annan app och filen öppnas här. Appen letar upp ansiktet, lägger det rakt och föreslår 19 punkter. Sedan går det att vrida huvudet, flytta ljuset, visa hud, lera eller höjdlinjer, ändra kindben, käkvinklar, haka och läpp (parvis eller per sida) och se en karta över asymmetrin. Foton och skanning kan ligga på samma kort.
 
 | Format | Stöd |
@@ -36,6 +38,9 @@ Taket är 3 miljoner ytor. Bilder större än 4096 px förminskas.
 | `js/sides.js` | Höger och vänster sida, skillnaden mellan dem |
 | `js/sclera.js` | Jämför undervita i avslappnad och rak bild |
 | `js/morph.js` | Reglagen i steget Testa: gränser (`CONTROLS`), hur mycket huden följer med (`RATIO`) och själva bildförändringen |
+| `js/relief.js` | Framifrån: förslag på punkter, reliefen, reglagen, ljus och skugga |
+| `js/front.js` | Stegen i läget Framifrån |
+| `img/front.jpg` | Exempelbilden framifrån, en bild av det påhittade huvudet i `js/head-demo.js` |
 | `js/text.js` | All förklarande text, varningar och frågor till läkaren |
 | `js/overlay.js`, `js/stage.js` | Linjer, punkter, förstoringsglas och zoom |
 | `js/camera.js`, `js/exif.js` | Guidad fotografering, vattenpass, brännvidd |
@@ -83,6 +88,10 @@ Inga bibliotek, ingen server och ingen spårning. Sidans CSP (`connect-src 'self
 - **Huden under hakan.** Avståndet hakans underkant–halsvinkel ändras när hakan flyttas, men huden har ungefär samma längd. Buktningen, som läses ur konturen, måste därför minska när hakan går framåt och öka när den går bakåt. Reglaget ”Hur lätt huden stramas” styr hur stor del av effekten som visas. I en [översikt om underkäksframflyttning](https://apospublications.com/cervicomental-angle-changes-observed-after-mandibular-advancement-surgery-a-systematic-review/) blev halsvinkeln skarpare hos 50–60 % och oförändrad hos 30–40 %, så effekten är inte säker.
 - **Implantatens bredd** syns inte från sidan. Den visas bara som svagt ljus och skugga, med antagandet att ljuset kommer uppifrån.
 - **Appens egna antaganden**, utan källa: nästippens lyft (0,1), att halsen står still, hur mycket av rundningen som ligger kvar, hur långt åt sidorna varje rörelse tonar ut, hudens elasticitet och ljusets styrka.
+- **Framifrån.** Tio millimeter framåt flyttar huden mindre än en millimeter i en bild framifrån tagen på 1,5 meters avstånd. Det som syns är ljuset. Appen passar in en ungefärlig relief av ansiktet efter punkterna och räknar ut ytans riktning, skuggor och gropar före och efter ändringen. Fotots pixlar multipliceras med kvoten, så hudens färg och struktur är kvar. Käkvinklar, kindben och hakans bredd flyttar även pixlarna i sidled.
+- **Ljuset framifrån.** Riktningen läses ur fotot genom att anpassa en matt yta till hudens ljushet. Med det påhittade huvudet, där ljuset är känt, hamnar den rätt på 0,2–0,25 av plattans radie när. Drar man i ljuset räknas hela ansiktet om, men fotots egna skuggor ligger kvar under. Bara det som har kindernas färgton ljussätts, så att bakgrund och hår lämnas orörda.
+- **Andelen hud framifrån** kommer från samma `RATIO` som i sidobilden. Reliefens form, fältens utbredning, högdagrarnas styrka och att implantat i sidled bygger lite framåt är appens egna antaganden.
+- **Skala framifrån.** Utan eget mått antas 63 mm mellan pupillerna, också en schablon.
 - **Skala.** Utan eget mått antas 117 mm mellan näsrot och haktipp. Det är en schablon, inte ett publicerat normvärde.
 - **Mittplanet i 3D** är det plan där panna, ögon och näsrot speglas bäst på sig själva. Mun och käke räknas inte in, för det är deras avvikelse som ska mätas.
 - **Asymmetri i 3D** är avståndet från varje ställe till den andra sidan, speglad, som medelvärde inom 11 mm från punkten. Osäkerheten (2 mm, käkvinklarna 3 mm) är appens egen uppskattning av skanningens och mittplanets fel och bör granskas.
@@ -97,6 +106,7 @@ Inga bibliotek, ingen server och ingen spårning. Sidans CSP (`connect-src 'self
 - Andelarna i `RATIO` och länkarna till källorna kommer från sökträffar och sammanfattningar. Artiklarna är inte lästa i original. Låt en käkkirurg granska dem och de egna antagandena ovan.
 - Reglagen är testade på den tecknade profilen och en syntetisk 3D-modell (MakeHuman, CC0), inte på riktiga foton eller mot verkliga före- och efterbilder.
 - Konturdetekteringen är testad på en tecknad profil, syntetiska konturer och ett 3D-skannat huvud. Den behöver prövas på riktiga foton med olika hudton, skägg, hår och ljus.
+- Läget Framifrån är bara testat med det påhittade huvudet, jämfört med samma ändring i 3D. Det behöver prövas på riktiga foton med olika hudton, ljus, skägg och hår.
 - 3D-läget är testat med ett påhittat huvud, en riktig ansiktsskanning med hudtextur och en ansiktsmodell. Det behöver prövas med filer direkt från telefonappar, med hår, skägg och ojämna öron, och på en riktig telefon.
 - Om appen räknas som medicinteknisk produkt enligt MDR beror på avsedd användning och hur den marknadsförs. Ta reda på det innan den sprids.
 

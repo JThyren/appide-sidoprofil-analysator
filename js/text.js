@@ -409,3 +409,32 @@ export const SOURCES = [
   'Barcelona Line: Hernández-Alfaro m.fl., Br J Oral Maxillofac Surg 2023.',
   'E-line: Ricketts. Orbital vector: Jelks och Jelks. Huvudhållning: Madsen m.fl., Eur J Orthod 2008.',
 ];
+
+// ---------- Framifrån ----------
+
+export const FRONT_POINTS = {
+  eR: { name: 'Höger pupill', help: 'Mitt i pupillen. Din högra sida är till vänster i bilden.' },
+  eL: { name: 'Vänster pupill', help: 'Mitt i pupillen, till höger i bilden.' },
+  st: { name: 'Munspringan', help: 'Mitt i munnen, där läpparna möts.' },
+  me: { name: 'Hakans underkant', help: 'Hakans lägsta punkt, där den möter halsen.' },
+  sn: { name: 'Näsbas', help: 'Mitt under näsan, där näspelaren möter överläppen.' },
+  sm: { name: 'Hakveck', help: 'Den djupaste punkten mellan underläppen och hakan.' },
+  ck: { name: 'Kindbenets topp', help: 'Där kindbenet sticker fram mest, snett nedanför ögats yttre hörn. Ofta den ljusaste fläcken på kinden.' },
+  zy: { name: 'Ansiktets bredaste ställe', help: 'På ansiktets kontur vid kindbenet, framför örat.' },
+  go: { name: 'Käkvinkel', help: 'På konturen, där käken svänger från örat in mot hakan.' },
+  jb: { name: 'Käkkanten', help: 'På käkens underkant, mitt emellan käkvinkeln och hakan.' },
+  mo: { name: 'Mungipa', help: 'Där läpparna slutar.' },
+};
+// [namn, minsta läget, största läget, hjälptext]. Nycklarna är reglagen i relief.js.
+export const FRONT_TABS = {
+  jaw: { name: 'Underkäke', sliders: { jaw: ['Underkäken framåt', 'Bakåt', 'Framåt'], shift: ['Underkäken åt sidan', 'Åt höger', 'Åt vänster'] },
+    note: 'En framflyttad käke ser nästan likadan ut framifrån. Skillnaden syns i ljuset på hakan, skuggan under underläppen och skuggan på halsen. Dra ljuset uppåt eller åt sidan för att se den tydligare.' },
+  chin: { name: 'Haka', sliders: { chin: ['Hakan framåt', 'Bakåt', 'Framåt'], chinV: ['Hakans höjd', 'Kortare', 'Längre'], chinW: ['Hakans bredd', 'Smalare', 'Bredare'], fold: ['Hakveckets djup', 'Grundare', 'Djupare'] },
+    note: 'Ett hakimplantat gör ofta hakan både bredare och mer framskjuten. En hakplastik flyttar mest framåt eller nedåt.' },
+  angle: { name: 'Käkvinkel', sliders: { angleW: ['Käkvinkeln utåt', 'Smalare', 'Bredare'], angleD: ['Käkvinkeln nedåt', 'Oförändrad', 'Lägre'], body: ['Käkkanten utåt', 'Smalare', 'Bredare'] },
+    note: 'Käkvinkelimplantat bygger på bredd, höjd eller båda. Räkna med att ungefär två tredjedelar av implantatets tjocklek syns på huden.' },
+  cheek: { name: 'Kindben', sliders: { cheek: ['Kindbenet framåt', 'Plattare', 'Fylligare'], zygoma: ['Kindbenet utåt', 'Smalare', 'Bredare'], infra: ['Under ögat', 'Oförändrad', 'Fylligare'] },
+    note: 'Fylligare kindben syns som en högdager med en skugga under. Ögat rörs aldrig.' },
+  upper: { name: 'Överkäke', sliders: { maxilla: ['Överkäken framåt', 'Bakåt', 'Framåt'] }, note: 'Överkäken bär upp partiet bredvid näsan och överläppen. Näsvingarna blir ofta lite bredare, men det visar inte appen.' },
+};
+export const FRONT_MEASURES = { zy: 'Bredd vid kindbenen', go: 'Bredd vid käkvinklarna', ratio: 'Käkens bredd mot kindbenens', low: 'Näsbas till hakans underkant', dev: 'Hakan mot mittlinjen' };

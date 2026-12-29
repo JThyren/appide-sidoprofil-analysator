@@ -1,5 +1,6 @@
 // Flödet: start → foto → vågrät → punkter → analys → testa → jämför → kort.
 // En 3D-skanning har ett eget flöde: skanning → rikta in → punkter → 3D → kort (scan.js).
+// En bild framifrån har också ett eget: foto → punkter → testa (front.js).
 // S är det som gäller personen, P den sida (höger eller vänster) som visas just nu.
 import {
   apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, measureJaw, measureNose, faceLengthPx, REF,
@@ -20,6 +21,7 @@ import { cameraPossible, openCamera } from './camera.js';
 import { layoutCard, valueText, refText, diffText, oneText, stepText, amtText, unitOf, changeRows, SAME, PHOTO, PAIR } from './card.js';
 import { pdfDoc, canvasDoc } from './pdf.js';
 import { createScan, isScan, lineChips, SCAN_STEPS } from './scan.js';
+import { createFront, isFront, FRONT_STEPS } from './front.js';
 import { can3D } from './view3d.js';
 import { openShot, saveBlob, BIG, SMALL, SCALE } from './shot.js';
 import { zoomable } from './viewer.js';
@@ -44,7 +46,7 @@ const freshSide = () => ({
 const fresh = () => ({
   sides: { right: null, left: null }, side: 'right', demo: false, tab: 'nose',
   group: 'bl', raw: false, before: false, faceMm: null, ctx: {}, off: new Set(), notes: '', withMorph: true,
-  scan: null, mode: 'photo', lines: new Set(['bl']), marks: true, linesOn: true, info: '',
+  scan: null, front: null, pupilMm: null, mode: 'photo', lines: new Set(['bl']), marks: true, linesOn: true, info: '',
 });
 let S = fresh(), P = null, step = 'start';
 
@@ -63,11 +65,11 @@ function toCanvas(img, w, h) {
 
 function restart() {
   S = fresh(); P = null;
-  $('face-mm').value = ''; $('notes').value = ''; $('with-morph').checked = true;
+  $('face-mm').value = $('pupil-mm').value = ''; $('notes').value = ''; $('with-morph').checked = true;
 }
 
-// Skanningen ligger kvar när fotona börjar om.
-function clearPhotos() { const scan = S.scan; restart(); S.scan = scan; }
+// Skanningen och bilden framifrån ligger kvar när fotona börjar om.
+function clearPhotos() { const { scan, front, pupilMm } = S; restart(); Object.assign(S, { scan, front, pupilMm }); $('pupil-mm').value = pupilMm ?? ''; }
 
 // Lägger in eller byter bilden för en sida. Den andra sidan påverkas inte.
 function addPhoto(side, canvas, extra = {}) {
@@ -205,10 +207,11 @@ function placePoint(id, w) {
 
 let scene = null;
 const stage = new Stage($('stage'), {
-  select(id) { if (step === 'morph') { pickPull(id); return; } if (step === 'sclera') P.eye.sel = id; else if (step === 'level') P.sel = id; else P.psel = id; render(); },
-  begin(id) { if (step === 'morph') startPull(id); else snapshot(); },
-  move(id, w) { if (step === 'morph') pullTo(id, w); else placePoint(id, w); render(true); },
+  select(id) { if (isFront(step)) { front.events.select(id); return; } if (step === 'morph') { pickPull(id); return; } if (step === 'sclera') P.eye.sel = id; else if (step === 'level') P.sel = id; else P.psel = id; render(); },
+  begin(id) { if (isFront(step)) front.events.begin(id, scene.points); else if (step === 'morph') startPull(id); else snapshot(); },
+  move(id, w) { if (isFront(step)) front.events.move(id, w); else if (step === 'morph') pullTo(id, w); else placePoint(id, w); render(true); },
   end(id) {
+    if (isFront(step)) { front.events.end(); return; }
     if (step === 'sclera') {
       // Hoppa till nästa osatta punkt, och zooma in på ögat när skallen är klar.
       const p = P.eye.pts[P.eye.shot], next = Object.keys(EYE_POINTS).find((k) => !p[k]);
@@ -216,12 +219,13 @@ const stage = new Stage($('stage'), {
     }
     if (step === 'level' && id === 'por' && !P.set.or) P.sel = 'or'; render(); },
   // Ett andra finger landade: det var ett nyp och ingen flytt.
-  abort() { if (step === 'morph') { if (pull) P.amt = { ...pull.amt }; render(); } else undo(); },
+  abort() { if (isFront(step)) front.events.abort(); else if (step === 'morph') { if (pull) P.amt = { ...pull.amt }; render(); } else undo(); },
   nudge,
   moved(v) { $('refit').hidden = !v; },
 });
 function nudge(dx, dy) {
   if (step === 'marks') { scan.nudge(dx, dy); return; }
+  if (isFront(step)) { front.events.nudge(dx, dy, stage.view[0]); return; }
   if (step === 'morph') { stepPull(S.pull, dx, dy); return; }
   const id = step === 'sclera' ? P.eye.sel : step === 'level' ? P.sel : P.psel, q = scene.points.find((p) => p.id === id), s = 0.75 / stage.view[0];
   if (!q) return;
@@ -342,8 +346,15 @@ function render(light = false) {
   if (step === 'photo') { panelPhoto(); drawNext(); return; }
   if (isScan(step)) { scan.render(step); panelScan(); drawNext(); return; }
   if (step === 'card') { panelCard(); drawNext(); return; }
-  if (!P) return;
+  if (step === 'front') { panelFront(); drawNext(); return; }
+  if (!P && !isFront(step)) return;
   if (light) { if (!frameReq) frameReq = requestAnimationFrame(() => { frameReq = 0; render(); }); return; }
+  $('lamp').hidden = step !== 'fedit';
+  if (isFront(step)) {
+    if (!S.front) return;
+    $('undo').hidden = step !== 'fpts' || !S.front.undo.length; $('compare').hidden = step !== 'fedit' || !front.changed(); $('full').hidden = false; $('pane').classList.remove('left'); document.body.removeAttribute('data-noimg');
+    front.hold(holding); scene = front.scene(step); stage.set(scene); front.render(step); drawNext(); return;
+  }
   $('undo').hidden = !P.undo.length || !(['level', 'points', 'sclera'].includes(step));
   $('compare').hidden = step !== 'morph'; $('full').hidden = !['level', 'points', 'analysis', 'morph'].includes(step); $('pane').classList.toggle('left', ['points', 'analysis', 'morph'].includes(step) && dirOf(P.calib.por, P.calib.or) < 0);
   if (step === 'morph') drawTools('');
@@ -359,6 +370,22 @@ function render(light = false) {
 const scan = createScan({ get: () => S.scan, set: (v) => { S.scan = v; scanPart = null; }, step: () => step, go: (to) => go(to), render: () => { render(); drawSteps(); }, faceMm: () => S.faceMm, lines: () => (S.linesOn ? S.lines : new Set()), chosen: () => S.lines, pickLine, marks: () => S.marks, tools: () => drawTools('3'),
   info: (src) => openInfo(src, S.info || [...S.lines][0] || 'eline'), shot: (c) => openShot({ date: shotDate(S.scan.demo), foot: shotFoot(c.measures), ...c }, `sidoprofil-3d-${stamp()}.jpg`),
 });
+// ---------- Framifrån ----------
+
+const front = createFront({ get: () => S.front, set: (v) => { S.front = v; }, step: () => step, go: (to) => go(to), render: (light) => { render(light); if (!light) drawSteps(); }, fit: () => { render(); fitStage(); }, marks: () => S.marks, pupils: () => S.pupilMm,
+  sides: () => (S.front && !!S.front.demo === S.demo ? Object.fromEntries(have().map((s) => [s, S.sides[s].amt])) : {}), tile: (...a) => photoTile(...a), shot: (c) => openShot({ date: shotDate(S.front.demo), ...c }, `sidoprofil-framifran-${stamp()}.jpg`),
+});
+function panelFront() { $('front-kept').hidden = !S.front; if (S.front) $('front-kept').textContent = `${S.front.demo ? 'Exempelbilden' : 'Din bild framifrån'} är öppen. Väljer du en ny byts den ut.`; }
+async function loadFront(file) {
+  say('front-msg'); if (!file) return;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode(); const f = focal35(await file.slice(0, 262144).arrayBuffer());
+    front.load(toCanvas(img, img.naturalWidth, img.naturalHeight), Math.min(img.naturalWidth, img.naturalHeight) < 500 ? 'Bilden har låg upplösning, så punkterna blir osäkrare. Använd originalet om du har det.' : f && f < 45 ? `Bilden är tagen utan zoom (${f} mm). Var kameran närmare än 1,5 meter ser näsan större ut och käken smalare.` : '');
+  } catch (e) { console.error(e); say('front-msg', 'Bilden gick inte att öppna. Prova en JPEG eller PNG.'); } finally { URL.revokeObjectURL(url); }
+}
+const frontOnCard = () => S.withMorph && front.ready() && front.changed() && (have().length ? S.demo : S.scan?.demo) === S.front.demo;
+
 let scanPart = null;
 function panelScan() {
   if (step !== 'scan') return;
@@ -678,7 +705,7 @@ function cardData() {
   });
   const diffs = pair ? diffSides(sides[0].a, sides[1].a, Object.keys(sides[0].a.v).filter((k) => !['nose', 'tip', 'fold'].includes(k))) : [];
   const qs = questions(sides, S.ctx, diffs, on.scan ? { asym: scan.asymClear() } : null);
-  return { sides, diffs, changed, scan: part, notes: S.notes, qs, questions: qs.filter((q) => !S.off.has(q.id)).map((q) => q.text), date: new Date().toLocaleDateString('sv-SE') + ((use.length ? S.demo : S.scan?.demo) ? ' (exempel)' : '') };
+  return { sides, diffs, changed, scan: part, front: (sides.length || part) && frontOnCard() ? front.cardPart() : null, notes: S.notes, qs, questions: qs.filter((q) => !S.off.has(q.id)).map((q) => q.text), date: new Date().toLocaleDateString('sv-SE') + ((use.length ? S.demo : S.scan?.demo) ? ' (exempel)' : '') };
 }
 
 const tick = (text, checked, onchange, id) => { const i = el('input', { type: 'checkbox', checked, onchange, id }); return el('label', { className: 'tick' }, i, el('span', { textContent: text })); };
@@ -688,7 +715,7 @@ function panelCard() {
   const fill = (id, nodes) => { const f = $(id), at = document.activeElement?.id; f.replaceChildren(f.querySelector('legend'), ...nodes); if (at && f.querySelector(`#${at}`)) $(at).focus(); };
   fill('ctx', Object.entries(CONTEXT).map(([k, t]) => tick(t, !!S.ctx[k], (e) => { S.ctx[k] = e.target.checked; render(); }, `ctx-${k}`)));
   fill('qs', c.qs.map((q) => tick(q.text, !S.off.has(q.id), (e) => { e.target.checked ? S.off.delete(q.id) : S.off.add(q.id); drawSheet(); }, `q-${q.id}`)));
-  const on = onCard(); $('morph-tick').hidden = !((on.photos && have().some((s) => moved(S.sides[s].amt))) || (on.scan && scan.changed()));
+  const on = onCard(); $('morph-tick').hidden = !((on.photos && have().some((s) => moved(S.sides[s].amt))) || (on.scan && scan.changed()) || (front.ready() && front.changed()));
   drawSheet(c);
 }
 zoomable($('sheet'), { sharp: () => { const d = canvasDoc(3); layoutCard(d, cardData()); return d.canvas; } }); zoomable($('shot-img'));
@@ -710,9 +737,9 @@ async function save(kind) {
 
 // ---------- Navigering ----------
 
-const steps = () => (S.mode === 'scan' ? SCAN_STEPS : STEPS);
+const steps = () => (S.mode === 'scan' ? SCAN_STEPS : S.mode === 'front' ? FRONT_STEPS : STEPS);
 const calibrated = (q) => q.set.por && q.set.or && Math.abs(q.calib.or.x - q.calib.por.x) >= 25;
-const reachable = (s) => (s === 'photo' || s === 'scan' ? true : s === 'turn' ? !!S.scan : isScan(s) || (s === 'card' && S.mode === 'scan') ? scan.ready() : reachPhoto(s));
+const reachable = (s) => (s === 'photo' || s === 'scan' || s === 'front' ? true : s === 'fpts' ? !!S.front : s === 'fedit' ? front.ready() : s === 'turn' ? !!S.scan : isScan(s) || (s === 'card' && S.mode === 'scan') ? scan.ready() : reachPhoto(s));
 const reachPhoto = (s) => have().length > 0 && (s === 'level' || have().every((k) => calibrated(S.sides[k])));
 // Sidan som återstår i ett steg där båda ska gås igenom.
 const pending = (st, not) => have().find((s) => s !== not && (st === 'level' ? !calibrated(S.sides[s]) : ['points', 'morph'].includes(st) && !S.sides[s].seen.has(st)));
@@ -730,17 +757,18 @@ function drawNext() {
   $('next').textContent = wait ? `Vidare till ${SIDE[wait].low} sida` : {
     photo: n === 1 ? 'Fortsätt med en sida' : 'Vidare', level: n > 1 ? 'Räta upp bilderna' : 'Räta upp bilden', analysis: 'Testa förändringar',
     morph: n > 1 ? 'Jämför sidorna' : 'Visa sammanställning', both: 'Gör ett kort', card: S.mode === 'scan' ? 'Öppna en ny skanning' : 'Byt bilder', sclera: 'Klar',
-    turn: 'Vidare till punkterna', marks: 'Visa i 3D', form: 'Gör ett kort',
+    turn: 'Vidare till punkterna', marks: 'Visa i 3D', form: 'Gör ett kort', fpts: 'Testa förändringar', fedit: have().length ? 'Till sidobilderna' : 'Lägg till sidobilder',
   }[step] || 'Vidare';
-  $('next').disabled = step === 'photo' ? !n : step === 'scan' ? !S.scan : step === 'turn' ? !scan.ready() : step === 'level' ? !calibrated(P) : false;
+  $('next').disabled = step === 'photo' ? !n : step === 'scan' ? !S.scan : step === 'front' ? !S.front : step === 'fpts' ? !front.ready() : step === 'turn' ? !scan.ready() : step === 'level' ? !calibrated(P) : false;
 }
 
 function go(to, side = S.side) {
   setFull(false);
   const from = step;
   step = to; S.raw = false;
-  if (isScan(to)) S.mode = 'scan'; else if (to !== 'card' && to !== 'start') S.mode = 'photo';
+  if (isScan(to)) S.mode = 'scan'; else if (isFront(to)) S.mode = 'front'; else if (to !== 'card' && to !== 'start') S.mode = 'photo';
   if (!['turn', 'marks', 'form'].includes(to)) scan.leave();
+  front.leave();
   use(S.sides[side] ? side : have()[0] || 'right');
   document.body.dataset.step = to;
   $('panel').scrollTop = 0;
@@ -749,6 +777,7 @@ function go(to, side = S.side) {
 
 // Visar steget för den valda sidan.
 function enter(turn = false) {
+  if (isFront(step)) { front.enter(); render(); drawSteps(); if (step !== 'front') fitStage(); return; }
   if (step === 'card') { scanPart = null; if (onCard().scan) loadScanPart(); }
   if (P) {
     if (['points', 'analysis', 'sclera', 'morph'].includes(step)) findPoints();
@@ -763,12 +792,14 @@ function enter(turn = false) {
 
 function next() {
   if (step === 'sclera') return go('analysis');
+  if (step === 'fedit') return go(have().length && reachable('morph') ? 'morph' : 'photo');
   if (step === 'card') return S.mode === 'scan' ? go('scan') : showSlots();
   const wait = pending(step, S.side), to = wait ? step : after(1);
   return go(to, wait || pending(to));
 }
 
 function fitStage() {
+  if (isFront(step)) { if (S.front && step !== 'front') stage.fit(front.rect(step)); return; }
   if (step === 'level') stage.fit({ x: 0, y: 0, w: P.src.width, h: P.src.height });
   else if (step === 'sclera') {
     const E = P.eye, src = E.src[E.shot], { por, or } = E.pts[E.shot]; if (!src) return;
@@ -825,6 +856,13 @@ $('home').onclick = () => go('start');
 $('go-photo').onclick = () => go('photo');
 $('go-demo').onclick = $('demo2').onclick = loadDemo;
 $('restart').onclick = () => { clearPhotos(); go('photo'); };
+$('go-front').onclick = $('photo-front').onclick = () => go('front');
+$('front-photo').onclick = () => go('photo');
+$('to-front').onclick = () => go(front.ready() ? 'fedit' : 'front');
+$('front-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; loadFront(f); };
+$('front-demo').onclick = () => front.demo().catch(() => say('front-msg', 'Exempelbilden gick inte att öppna.'));
+$('f-marks').onclick = () => { S.marks = !S.marks; render(); };
+$('pupil-mm').oninput = (e) => { const v = +e.target.value; S.pupilMm = v >= 50 && v <= 78 ? v : null; render(); };
 $('go-scan').onclick = $('photo-scan').onclick = () => go('scan');
 $('scan-photo').onclick = () => go('photo');
 if (!can3D()) say('scan-msg', 'Webbläsaren kan inte visa 3D. Uppdatera den, eller prova en annan.');
@@ -844,7 +882,7 @@ $('eye-demo').onclick = () => {
   for (const [shot, o] of [['level', { tilt: 1 }], ['relaxed', { tilt: -10, gaze: 2.6 }]]) { const d = demoPhoto({ dir: SIDE[S.side].dir, ...o }); setShot(shot, d.canvas, { por: d.por, or: d.or, iris: d.iris, lid: d.lid }); }
 };
 $('eye-clear').onclick = () => { P.eye.src[P.eye.shot] = null; P.eye.pts[P.eye.shot] = {}; P.eye.sel = 'por'; P.undo = []; render(); };
-$('undo').onclick = undo;
+$('undo').onclick = () => (isFront(step) ? front.undo() : undo());
 $('refit').onclick = fitStage;
 // Bildytan i helskärm, med samma punkter och knappar som annars.
 const REST = ['header', 'footer', '#panel', '#sides'].map((q) => document.querySelector(q));
@@ -886,7 +924,7 @@ async function dropFiles(files) {
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => {
   e.preventDefault(); const files = [...(e.dataTransfer?.files || [])], pics = files.filter((x) => x.type.startsWith('image/')).slice(0, 2);
-  if (files.some((f) => /\.(obj|glb|gltf|ply|stl|zip|usdz)$/i.test(f.name))) { go('scan'); scan.open(files); } else if (pics.length) dropFiles(pics);
+  if (files.some((f) => /\.(obj|glb|gltf|ply|stl|zip|usdz)$/i.test(f.name))) { go('scan'); scan.open(files); } else if (pics.length) { if (isFront(step)) loadFront(pics[0]); else dropFiles(pics); }
 });
 
 const heroRo = new ResizeObserver(drawHero); heroRo.observe($('hero').parentElement);

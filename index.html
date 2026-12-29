@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Sidoprofil</title>
-<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You add one photo of the right side and one of the left, level each to the skull, adjust thirteen landmarks, read reference lines and angles, test nose, jaw, chin, lip and implant changes with separate sliders per side, compare both sides and save a consultation card as PDF. Also opens 3D head scans (OBJ, GLB, PLY, STL) with movable light, contour lines, shape sliders and an asymmetry map. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
+<meta name="claude:search" content="Swedish mobile tool for understanding a facial side profile before seeing an orthodontist or jaw surgeon. You add one photo of the right side and one of the left, level each to the skull, adjust thirteen landmarks, read reference lines and angles, test nose, jaw, chin, lip and implant changes with separate sliders per side, compare both sides and save a consultation card as PDF. A front view editor shows jaw, chin, cheekbone and jaw angle changes with recalculated light and shadow. Also opens 3D head scans (OBJ, GLB, PLY, STL) with movable light, contour lines, shape sliders and an asymmetry map. Wax pink and cobalt, with a drawn sample profile. Also: profile analysis, cephalometric tracing on photo.">
 <!--pwa-->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
@@ -31,6 +31,7 @@
     <button id="refit" type="button" hidden>Återställ zoom</button>
     <button id="undo" type="button" hidden>Ångra</button>
     <button id="compare" type="button" hidden>Håll för original</button>
+    <div id="lamp" class="lamp" role="slider" tabindex="0" aria-label="Ljusets riktning" aria-valuemin="-180" aria-valuemax="180" hidden><i></i><span aria-hidden="true">Ljus</span></div>
     <button id="full" class="grow" type="button" aria-label="Visa i helskärm" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="in" d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/><path class="out" d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     <div id="pane3">
@@ -38,7 +39,7 @@
       <canvas id="over" tabindex="0" role="img" aria-label="3D-modell av huvudet. Dra för att vrida, nyp för att zooma, eller använd piltangenterna och plus och minus."></canvas>
       <button id="undo3" type="button" hidden>Ångra</button>
       <button id="compare3" type="button" hidden>Håll för original</button>
-      <div id="light" role="slider" tabindex="0" aria-label="Ljusets riktning" aria-valuemin="-180" aria-valuemax="180" hidden><i></i><span aria-hidden="true">Ljus</span></div>
+      <div id="light" class="lamp" role="slider" tabindex="0" aria-label="Ljusets riktning" aria-valuemin="-180" aria-valuemax="180" hidden><i></i><span aria-hidden="true">Ljus</span></div>
     </div>
     <div id="views" role="group" aria-label="Vy" hidden></div>
   </section>
@@ -52,6 +53,7 @@
         <p>Se hur näsa, läppar och haka förhåller sig till de linjer som tandreglerare och käkkirurger använder, på både höger och vänster sida. Ta med mått och frågor på ett kort.</p>
         <div class="act">
           <button class="main" id="go-photo" type="button">Börja med två foton</button>
+          <button id="go-front" type="button">Använd en bild framifrån</button>
           <button id="go-scan" type="button">Öppna en 3D-skanning</button>
           <button id="go-demo" type="button">Prova med exempelbilder</button>
         </div>
@@ -86,10 +88,75 @@
         <button id="restart" type="button" hidden>Börja om med nya foton</button>
       </div>
       <div class="box">
+        <h3>Har du en bild framifrån?</h3>
+        <p>Där syns bredden på kindben och käkvinklar, och hur ljus och skugga ändras när käken eller hakan flyttas.</p>
+        <button id="photo-front" type="button">Använd en bild framifrån</button>
+      </div>
+      <div class="box">
         <h3>Har du en 3D-skanning av huvudet?</h3>
         <p>Med den ser du kindben, käkvinklar och sneda käkar, som inte syns på en sidobild.</p>
         <button id="photo-scan" type="button">Öppna en 3D-skanning</button>
       </div>
+    </section>
+
+    <section data-for="front">
+      <h2>Ta en bild framifrån</h2>
+      <p>Testa kindben, käkvinklar och haka framifrån. Flyttar du käken framåt räknar appen ut hur ljus och skugga ändras, och du kan dra ljuset åt olika håll.</p>
+      <p id="front-msg" class="note" role="status" hidden></p>
+      <div class="act">
+        <label class="btn main">Välj en bild<input id="front-file" type="file" accept="image/*"></label>
+        <button id="front-demo" type="button">Prova med en exempelbild</button>
+      </div>
+      <p id="front-kept" hidden></p>
+      <h3>Så blir bilden bra</h3>
+      <ol class="tips">
+        <li><b>Titta rakt in i kameran, med den i ögonhöjd.</b> Båda öronen ska synas ungefär lika mycket.</li>
+        <li><b>Backa 1,5–2 meter och zooma in 2–3×.</b> På nära håll blir näsan för stor och käken för smal.</li>
+        <li><b>Stå i mjukt ljus uppifrån eller snett framifrån.</b> Blixt rakt framifrån tar bort skuggorna.</li>
+        <li><b>Dra undan håret från kinder och käke och ta av glasögon.</b> Ett skägg döljer käkens kontur.</li>
+        <li><b>Bit ihop lätt och slappna av i läpparna.</b></li>
+      </ol>
+      <p class="fine">Bilden stannar på din enhet och försvinner när du stänger sidan.</p>
+      <div class="act"><button id="front-photo" type="button">Använd sidobilder i stället</button></div>
+    </section>
+
+    <section data-for="fpts">
+      <h2>Punkterna framifrån</h2>
+      <p id="fp-lead" role="status"></p>
+      <p class="help"><b id="fp-name"></b><br><span id="fp-help"></span></p>
+      <div class="act"><button id="fp-next" type="button">Nästa punkt</button><div class="nudge" data-nudge></div></div>
+      <div id="fp-picks" class="picks"></div>
+      <p id="fp-note" class="note" hidden></p>
+      <div class="box">
+        <p>Höger och vänster är dina egna sidor. Är bilden en spegelvänd selfie hamnar de fel, och då vänder du den här.</p>
+        <button id="fp-mirror" type="button">Spegelvänd bilden</button>
+      </div>
+      <div class="box">
+        <h3>Skala</h3>
+        <label for="pupil-mm">Avstånd mellan pupillerna i mm, står ofta på glasögonrecept</label>
+        <input id="pupil-mm" type="number" inputmode="decimal" min="50" max="78" placeholder="63 (schablon)">
+      </div>
+    </section>
+
+    <section data-for="fedit">
+      <h2 class="vh">Testa förändringar framifrån</h2>
+      <div class="tools" role="group" aria-label="Visa på bilden"><button id="f-marks" type="button">Dölj punkter</button><button id="f-mid" type="button">Visa mittlinje</button></div>
+      <div id="f-tabs" class="tabs" role="tablist" aria-label="Del av ansiktet"></div>
+      <div id="f-side" class="seg" role="group" aria-label="Sida"><button type="button" data-s="R">Höger</button><button type="button" data-s="both">Båda</button><button type="button" data-s="L">Vänster</button></div>
+      <div id="f-sliders" class="slides" role="tabpanel"></div>
+      <p id="f-note"></p>
+      <p id="f-drag" class="fine"></p>
+      <div id="f-sync" class="act"><button id="f-pull" type="button"></button></div>
+      <div class="box">
+        <h3>Ljus och skugga</h3>
+        <p>Dra i den runda ljusplattan på bilden. Den börjar där ljuset i ditt foto verkar komma ifrån.</p>
+        <div class="slide"><label for="f-hard">Skuggornas styrka</label><output id="f-hard-out"></output><input id="f-hard" type="range" min="20" max="95" step="1"><span>Mjukt ljus</span><span>Hårt ljus</span></div>
+        <button id="f-own" type="button">Tillbaka till fotots ljus</button>
+      </div>
+      <div class="act"><button id="f-big" class="main" type="button">Spara stor bild</button><button id="f-reset" type="button">Nollställ alla</button></div>
+      <h3>Måtten före och efter</h3>
+      <dl id="f-delta" class="delta"></dl>
+      <p class="fine">Ljus och skugga räknas på en ungefärlig modell av ansiktet som passas in efter dina punkter. Skuggor som redan finns i fotot ligger kvar, så små ljusändringar ser naturligast ut. Bilden visar en möjlig riktning, inte hur en behandling skulle bli.</p>
     </section>
 
     <section data-for="scan">
@@ -245,6 +312,7 @@
       <div id="morph-tabs" class="tabs" role="tablist" aria-label="Del av ansiktet"></div>
       <div id="morph-loose" class="note stack" hidden></div>
       <div id="sliders" class="slides" role="tabpanel"></div>
+      <div class="act"><button id="to-front" type="button">Se det framifrån</button></div>
       <div class="act"><button id="big" class="main" type="button">Spara stor bild</button><button id="copy" type="button"></button><button id="reset" type="button">Nollställ alla</button></div>
       <dl id="delta" class="delta"></dl>
       <p class="fine">Knapparna överst lägger på referenslinjer, en eller flera. Med en enda linje står måtten i bilden, annars bara i listan här. Den stora bilden sparas som du ser den, så dölj punkter och linjer först om du vill ha den ren.</p>

@@ -50,13 +50,13 @@ main{display:flex;flex-direction:column;overflow:hidden}
 #refit{left:10px;bottom:10px}#undo,#compare,#undo3,#compare3{right:10px;bottom:10px}
 /* Pekar näsan åt vänster ligger halsen till höger, så knapparna byter plats. */
 #pane.left #undo,#pane.left #compare{right:auto;left:10px}#pane.left #refit{left:auto;right:10px}
-#light{position:absolute;left:10px;bottom:10px;width:84px;height:84px;border-radius:50%;background:radial-gradient(#ffffff3d,#ffffff14);box-shadow:inset 0 0 0 1.5px #ffffffa6;touch-action:none;cursor:pointer}
-#light i{position:absolute;width:26px;height:26px;margin:-13px;border-radius:50%;background:#fff6d8;box-shadow:0 0 14px 4px #ffe9a8b0,0 0 0 1.5px #2b0f14}
-#light span{position:absolute;inset:auto 0 7px;text-align:center;font-size:12px;font-weight:600;color:#fff;text-shadow:0 0 4px #000;pointer-events:none}
+.lamp{position:absolute;left:10px;bottom:10px;width:84px;height:84px;border-radius:50%;background:radial-gradient(#ffffff3d,#ffffff14);box-shadow:inset 0 0 0 1.5px #ffffffa6;touch-action:none;cursor:pointer}
+.lamp i{position:absolute;width:26px;height:26px;margin:-13px;border-radius:50%;background:#fff6d8;box-shadow:0 0 14px 4px #ffe9a8b0,0 0 0 1.5px #2b0f14}
+.lamp span{position:absolute;inset:auto 0 7px;text-align:center;font-size:12px;font-weight:600;color:#fff;text-shadow:0 0 4px #000;pointer-events:none}
 #views{display:flex;gap:4px;padding:6px max(8px,env(safe-area-inset-right,0px)) 6px max(8px,env(safe-area-inset-left,0px))}
 #views button{flex:1 1 auto;min-height:44px;padding:4px 2px;font-size:14px;background:#ffffff1f;color:#fff}
 #views button[aria-pressed=true]{background:#fff;color:#2b0f14}
-[data-step=start] #view,[data-step=photo] #view,[data-step=scan] #view,[data-step=both] #view,[data-step=card] #view{display:none}
+[data-step=start] #view,[data-step=photo] #view,[data-step=scan] #view,[data-step=front] #view,[data-step=both] #view,[data-step=card] #view{display:none}
 #pane3{display:none;position:relative;flex:1;overflow:hidden}
 :is([data-step=turn],[data-step=marks],[data-step=form]) :is(#sides,#pane){display:none}
 :is([data-step=turn],[data-step=marks],[data-step=form]) #pane3{display:block}
@@ -64,7 +64,7 @@ main{display:flex;flex-direction:column;overflow:hidden}
 .stack{display:grid;gap:14px}#eye-shots button:not([aria-pressed=true]){background:var(--tint)}
 #panel{flex:1;overflow-y:auto;overscroll-behavior:contain}
 #panel>section{display:none;padding:20px max(16px,env(safe-area-inset-right,0px)) 28px max(16px,env(safe-area-inset-left,0px));gap:14px;flex-direction:column;align-items:stretch}
-[data-step=start] [data-for=start],[data-step=photo] [data-for=photo],[data-step=level] [data-for=level],[data-step=points] [data-for=points],[data-step=analysis] [data-for=analysis],[data-step=morph] [data-for=morph],[data-step=sclera] [data-for=sclera],[data-step=both] [data-for=both],[data-step=scan] [data-for=scan],[data-step=turn] [data-for=turn],[data-step=marks] [data-for=marks],[data-step=form] [data-for=form],[data-step=card] [data-for=card]{display:flex!important}
+[data-step=start] [data-for=start],[data-step=photo] [data-for=photo],[data-step=level] [data-for=level],[data-step=points] [data-for=points],[data-step=analysis] [data-for=analysis],[data-step=morph] [data-for=morph],[data-step=sclera] [data-for=sclera],[data-step=both] [data-for=both],[data-step=scan] [data-for=scan],[data-step=turn] [data-for=turn],[data-step=marks] [data-for=marks],[data-step=form] [data-for=form],[data-step=front] [data-for=front],[data-step=fpts] [data-for=fpts],[data-step=fedit] [data-for=fedit],[data-step=card] [data-for=card]{display:flex!important}
 
 /* Start */
 #panel>.hero{padding:0;gap:0;min-height:100%;background:var(--wax)}
@@ -74,8 +74,9 @@ main{display:flex;flex-direction:column;overflow:hidden}
 .say p:not(.fine){font-size:17px}
 
 /* Foto */
-[data-for=photo],[data-for=scan]{max-width:760px;margin:auto}
-[data-for=scan]{width:100%}
+:is([data-for=photo],[data-for=scan],[data-for=front]){max-width:760px;margin:auto}
+:is([data-for=scan],[data-for=front]){width:100%}
+:is([data-step=fpts],[data-step=fedit]) #sides{display:none}[data-step=fedit] #refit{left:104px}
 #setup{width:100%;background:var(--wax);border-radius:14px;display:block}
 #setup text{font:600 13px var(--font);fill:#2b0f14}
 #setup .floor{fill:#2b0f1422}#setup .dev{fill:none;stroke:#2b0f14;stroke-width:2.5}#setup .dev rect{fill:#2b0f14}#setup .dev circle{fill:#fff;stroke:none}
@@ -148,7 +149,7 @@ summary::before{content:"+";font-weight:800;font-size:20px;width:22px;color:var(
 .delta{display:grid;gap:0}.delta div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--rule);padding:9px 0}.delta dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
 
 .delta .same{font-weight:400;color:var(--soft)}
-#modes button:not([aria-pressed=true]),#edit3 .seg button:not([aria-pressed=true]),[data-for=form]>.seg button:not([aria-pressed=true]){background:var(--tint)}
+#modes button:not([aria-pressed=true]),#edit3 .seg button:not([aria-pressed=true]),#f-side button:not([aria-pressed=true]),[data-for=form]>.seg button:not([aria-pressed=true]){background:var(--tint)}
 #edit3 h3{margin-top:8px}
 .legend{display:flex;flex-wrap:wrap;justify-content:space-between;font-size:14px;color:var(--soft)}
 .legend i{flex:0 0 100%;height:14px;border-radius:5px;margin-bottom:5px;background:linear-gradient(90deg,#1c40d9,#ccc7c4 44%,#ccc7c4 56%,#cc5400)}
@@ -218,7 +219,7 @@ fieldset{border:0;margin:0;padding:0;display:grid;gap:2px}legend{font-weight:700
   #view{flex:1 1 56%}
   #panel{flex:0 0 clamp(330px,42%,500px)}
   [data-noimg] main{flex-direction:column}
-  [data-step=start] #panel,[data-step=photo] #panel,[data-step=scan] #panel,[data-step=both] #panel,[data-step=card] #panel,[data-noimg] #panel{flex:1}
+  [data-step=start] #panel,[data-step=photo] #panel,[data-step=scan] #panel,[data-step=front] #panel,[data-step=both] #panel,[data-step=card] #panel,[data-noimg] #panel{flex:1}
   [data-noimg] [data-for=sclera]{max-width:760px;margin:auto}
   #panel>section{padding:26px 26px 40px}
   .tabs,.picks.one{flex-wrap:wrap;margin-inline:0;padding-inline:0}

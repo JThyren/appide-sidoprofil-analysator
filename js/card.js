@@ -207,6 +207,7 @@ export function layoutCard(d, c) {
   const section = (title) => { room(54); y += 12; d.text(title, M, y, 11, { bold: true, color: INK }); heads.forEach((t, i) => right(t, cols[i], y, 9, { color: SOFT })); y += 6; };
 
   if (c.changed) photoChanges();
+  if (c.front) frontChanges();
   if (c.scan && !only3) { d.page(); head('3D-skanning av huvudet'); scanTop(72); }
   if (c.scan?.after) scanChanges();
 
@@ -219,6 +220,18 @@ export function layoutCard(d, c) {
     heads = []; if (mid.length) { section('Näsa, läpp och käke'); for (const [name, cells] of mid) row(name, cells); y += 6; }
     const moved3 = c.scan.rows.filter((r) => r.changed);
     if (moved3.length) { section('Måtten före och efter'); for (const r of moved3) row(r.name, [r.text]); }
+    d.line(M, y, R, y, RULE);
+  }
+
+  // front: { before, after, changes: { pair, mid }, rows } från läget Framifrån.
+  function frontChanges() {
+    d.page(); head('Mina ändringar framifrån');
+    d.text('Egen visualisering. Ljus och skugga är beräknade på en ungefärlig modell av ansiktet.', M, 66, 9.5, { color: SOFT });
+    y = 88; [[c.front.before, 'Original', M], [c.front.after, 'Med ändringar', R - PAIR.w]].forEach(([img, label, x]) => { d.text(label, x, y, 10.5, { bold: true, color: INK }); d.image(img, x, y + 6, PAIR.w, PAIR.h); });
+    y += PAIR.h + 26; const { pair: p2, mid } = c.front.changes; cols = [M + 390, R];
+    if (p2.length) { heads = ['Höger', 'Vänster']; section('Kindben och käkvinkel'); for (const [name, cells] of p2) row(name, cells); y += 6; }
+    heads = []; if (mid.length) { section('Käke och haka'); for (const [name, cells] of mid) row(name, cells); y += 6; }
+    if (c.front.rows.length) { section('Måtten före och efter'); for (const r of c.front.rows) row(r.name, [`${r.from} till ${r.to}`]); }
     d.line(M, y, R, y, RULE);
   }
 
