@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeField, morphPoints, toPx, moves, CONTROLS, START, RATIO, share } from '../js/morph.js';
+import { makeField, morphPoints, toPx, moves, CONTROLS, START, RATIO, TWIN, share } from '../js/morph.js';
 import { faceLengthPx, measureJaw, measureNose, measure } from '../js/geometry.js';
 import { DEMO_TRUTH } from '../js/demo.js';
 import { MORPH_TABS, MORPH_ROWS, MORPH_LABELS, MORPH_SHORT, POINTS } from '../js/text.js';
@@ -53,7 +53,7 @@ test('näsor med annan form viker sig inte heller: puckel, platt, lång, uppåt 
   }, keys = Object.keys(MORPH_TABS.nose.sliders), e = 0.05;
   let seed = 11; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const cases = keys.flatMap((k) => CONTROLS[k].slice(0, 2).map((v) => ({ [k]: v })));
-  for (let i = 0; i < 40; i++) cases.push(Object.fromEntries([...keys, 'maxilla'].map((k) => [k, CONTROLS[k][rnd() < 0.5 ? 0 : 1]])));
+  for (let i = 0; i < 40; i++) cases.push(Object.fromEntries([...keys, 'maxilla', 'rotU'].map((k) => [k, CONTROLS[k][rnd() < 0.5 ? 0 : 1]])));
   for (const [name, o] of Object.entries(shapes)) {
     const q = { ...pts, ...Object.fromEntries(Object.entries(o).map(([k, [x, y]]) => [k, { x, y }])) }, G = makeField(q, por, 1, faceLengthPx(q));
     for (const amt of cases) {
@@ -181,4 +181,13 @@ test('varje reglage har gränser, text och kortnamn, och nolläget är noll', ()
   for (const t in MORPH_TABS) { for (const k of MORPH_ROWS[t]) assert.ok(MORPH_LABELS[k], k); for (const id of MORPH_TABS[t].need || []) assert.ok(POINTS[id], id); }
   assert.deepEqual(moves(START), []); assert.equal(F.resolve(START).any, false);
   const px = toPx({ jaw: 5, rot: 3 }, 0.25); assert.equal(px.jaw, 20); assert.equal(px.rot, 3); assert.equal(px.tight, 60);
+});
+
+test('käkarna vrids som ett stycke: överkäken kring samma punkt som underkäken', () => {
+  const [sf, sy] = shift({ rotU: 6 }, 'sn'); assert.ok(sf < -0.6 && sf > -2 && sy < 0, `${sf}, ${sy}`);
+  assert.ok(shift({ rotU: -6 }, 'sn')[0] > 0.6); assert.ok(Math.hypot(...shift({ rotU: 6 }, 'ls')) < 1.2, 'läppen står nästan still');
+  still({ rotU: 6 }, ['n', 'co', 'ch', 'li', 'sm', 'pog', 'me', 'c', 'go']);
+  // Hakan hamnar på samma ställe vare sig överkäken följer med eller inte.
+  near(shift({ rot: 6, rotU: 6 }, 'pog')[0], shift({ rot: 6 }, 'pog')[0], 0.05);
+  for (const [a, b] of Object.entries(TWIN)) assert.deepEqual(CONTROLS[a], CONTROLS[b]);
 });

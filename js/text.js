@@ -232,6 +232,7 @@ export const MORPH_TABS = {
     name: 'Överkäke',
     sliders: {
       maxilla: ['Hela överkäken', 'Bakåt', 'Framåt', 'Näsan följer med: näsbasen drygt halva vägen, tippen ungefär en tredjedel och lite uppåt.'],
+      rotU: ['Överkäkens vridning', 'Medurs', 'Moturs', 'Moturs: näsbasen går lite bakåt medan hakan går framåt. Vridningen sker kring framtänderna.'],
       lipU: ['Överläpp och framtänder', 'Bakåt', 'Framåt', 'Bara läppen. Näsan står still.'],
     },
     notes: ['Näsan blir också ofta bredare när överkäken flyttas fram. Det syns inte från sidan.'],
@@ -240,7 +241,7 @@ export const MORPH_TABS = {
     name: 'Underkäke', need: ['me', 'c', 'nk'],
     sliders: {
       jaw: ['Hela underkäken', 'Bakåt', 'Framåt', 'Hakan följer käken helt, underläppen ungefär till hälften. Käkvinkeln, halsen och överläppen står still.'],
-      rot: ['Vridning', 'Hakan bakåt', 'Hakan framåt', 'Käken vrids kring framtänderna. Läpparna står nästan still.'],
+      rot: ['Underkäkens vridning', 'Medurs', 'Moturs', 'Moturs för hakan framåt och medurs för den bakåt, räknat med ansiktet vänt åt höger. Käken vrids kring framtänderna, så läpparna står nästan still.'],
       lipL: ['Underläpp och framtänder', 'Bakåt', 'Framåt', 'Bara läppen. Hakan står still.'],
     },
     notes: ['Blir vinkeln under hakan för rundad eller för skarp? Rätta den under Haka och hals.', 'Flyttas bara underkäken ändras bettet. En riktig plan utgår från hur tänderna ska mötas.'],
@@ -282,7 +283,7 @@ export const MORPH_LABELS = {
 };
 // Reglagens namn i tabeller, där rubriken i fliken inte syns.
 export const MORPH_SHORT = {
-  nose: 'Näsans längd', tipV: 'Nästippens höjd', hump: 'Näsrygg', supra: 'Ovanför nästippen', lobe: 'Under nästippen', colum: 'Näspelare', root: 'Näsrot', maxilla: 'Överkäke', lipU: 'Överläpp', jaw: 'Underkäke', rot: 'Underkäkens vridning', lipL: 'Underläpp', chin: 'Haka', chinV: 'Hakans höjd', fold: 'Hakveckets djup', neckB: 'Halsvinkel bakåt', neckV: 'Halsvinkelns höjd', under: 'Huden under hakan',
+  nose: 'Näsans längd', tipV: 'Nästippens höjd', hump: 'Näsrygg', supra: 'Ovanför nästippen', lobe: 'Under nästippen', colum: 'Näspelare', root: 'Näsrot', maxilla: 'Överkäke', lipU: 'Överläpp', jaw: 'Underkäke', rotU: 'Överkäkens vridning', rot: 'Underkäkens vridning', lipL: 'Underläpp', chin: 'Haka', chinV: 'Hakans höjd', fold: 'Hakveckets djup', neckB: 'Halsvinkel bakåt', neckV: 'Halsvinkelns höjd', under: 'Huden under hakan',
   cheek: 'Infraorbitalt implantat', angleV: 'Käkvinkel nedåt', angleB: 'Käkvinkel bakåt',
 };
 
@@ -312,7 +313,7 @@ export function changesText(list) {
   if (list.length === 1) return { lead: `Dina ändringar på ${SIDE[list[0].side].low} sida.`, body: '' };
   if (hit.length === 1) return { lead: `Du har bara ändrat ${SIDE[hit[0].side].low} sida.`, body: '' };
   if (sameAmt(list[0].amt, list[1].amt)) return { lead: 'Du har gjort samma ändringar på båda sidorna.', body: '' };
-  const [a, b] = list, uneven = ['maxilla', 'jaw', 'rot'].some((k) => a.amt[k] !== b.amt[k]);
+  const [a, b] = list, uneven = ['maxilla', 'jaw', 'rot', 'rotU'].some((k) => a.amt[k] !== b.amt[k]);
   return { lead: 'Du har ändrat sidorna olika mycket.', body: !uneven ? (['lipU', 'lipL', 'chin', 'chinV', 'fold', 'neckB', 'neckV', 'under', ...Object.keys(MORPH_TABS.nose.sliders)].some((k) => a.amt[k] !== b.amt[k]) ? 'Näsa, läppar, haka och hals ligger mitt i ansiktet, så i verkligheten ändras de lika mycket sett från båda hållen.' : '') : 'Varje käke flyttas som ett stycke. Olika mycket på höger och vänster sida motsvarar att den vrids, och det måste planeras framifrån och med röntgen.' };
 }
 

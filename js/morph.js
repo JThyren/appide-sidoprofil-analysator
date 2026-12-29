@@ -10,7 +10,7 @@
 // [min, max, steg, enhet]. Allt räknas från 0 utom tight, som är en inställning.
 export const CONTROLS = {
   nose: [-6, 6, 0.5, ' mm'], tipV: [-4, 6, 0.5, ' mm'], hump: [-5, 4, 0.5, ' mm'], supra: [-3, 3, 0.5, ' mm'],
-  lobe: [-2, 2, 0.5, ' mm'], colum: [-3, 3, 0.5, ' mm'], root: [-4, 4, 0.5, ' mm'], maxilla: [-4, 10, 0.5, ' mm'], lipU: [-6, 6, 0.5, ' mm'],
+  lobe: [-2, 2, 0.5, ' mm'], colum: [-3, 3, 0.5, ' mm'], root: [-4, 4, 0.5, ' mm'], maxilla: [-4, 10, 0.5, ' mm'], rotU: [-8, 8, 0.5, '°'], lipU: [-6, 6, 0.5, ' mm'],
   jaw: [-10, 12, 0.5, ' mm'], rot: [-8, 8, 0.5, '°'], lipL: [-5, 5, 0.5, ' mm'],
   chin: [-6, 10, 0.5, ' mm'], chinV: [-6, 6, 0.5, ' mm'], fold: [-4, 4, 0.5, ' mm'], tight: [0, 100, 5, ' %'],
   neckB: [-6, 10, 0.5, ' mm'], neckV: [-6, 8, 0.5, ' mm'], under: [-6, 5, 0.5, ' mm'],
@@ -18,6 +18,9 @@ export const CONTROLS = {
 };
 export const START = Object.fromEntries(Object.keys(CONTROLS).map((k) => [k, k === 'tight' ? 60 : 0]));
 export const moves = (amt) => Object.keys(CONTROLS).filter((k) => k !== 'tight' && amt[k]);
+
+// Stämmer bettet vrids käkarna som ett stycke: samma grader kring samma punkt.
+export const TWIN = { rot: 'rotU', rotU: 'rot' };
 
 export const RATIO = {
   tip: 0.3, tipUp: 0.1, base: 0.55, lip: 0.65, // överkäken framåt
@@ -191,6 +194,13 @@ export function makeField(p, por, dir, U, contour = null) {
       const w = maxW(q.f, q.y), out = S(sn.f, pn.f, q.f), lip = S(sn.y, ls.y, q.y);
       const f = lerp(lerp(RATIO.base, RATIO.tip, out), lerp(RATIO.base, RATIO.lip, lip), S(sn.y, sn.y + 0.04 * U, q.y));
       q.y -= a.maxilla * RATIO.tipUp * w * out * (1 - S(pn.y, sn.y + 0.04 * U, q.y)); q.f += a.maxilla * f * w;
+    } },
+    // Överkäkens vridning, kring samma punkt som underkäkens. Går hakan framåt går näsbasen bakåt och
+    // lite uppåt. Huden följer med lika stor del som när hela överkäken flyttas.
+    { on: ['rotU'], top: noseTop, bottom: sm.y + 0.05 * U, run(q, a) {
+      const w = maxW(q.f, q.y), r = (a.rotU * Math.PI) / 180, x = q.f - hinge.f, y = q.y - hinge.y;
+      const part = w * lerp(lerp(RATIO.base, RATIO.tip, S(sn.f, pn.f, q.f)), lerp(RATIO.base, RATIO.lip, S(sn.y, ls.y, q.y)), S(sn.y, sn.y + 0.04 * U, q.y));
+      q.f += part * (x * (Math.cos(r) - 1) + y * Math.sin(r)); q.y += part * (y * (Math.cos(r) - 1) - x * Math.sin(r));
     } },
   ];
 

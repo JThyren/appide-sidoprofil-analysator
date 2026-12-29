@@ -6,7 +6,7 @@ import {
   apply, invert, similarity, levelRotation, headPitch, dirOf, analyse, measure, measureJaw, measureNose, faceLengthPx, REF,
 } from './geometry.js';
 import { detect } from './detect.js';
-import { makeField, makeMorpher, morphPoints, toPx, moves, CONTROLS, START, share } from './morph.js';
+import { makeField, makeMorpher, morphPoints, toPx, moves, CONTROLS, START, TWIN, share } from './morph.js';
 import { Stage } from './stage.js';
 import { drawLines, drawInfo, makePen, COLORS, fmt, plain } from './overlay.js';
 import { compareSclera, complete, LEVEL_MAX } from './sclera.js';
@@ -46,7 +46,7 @@ const freshSide = () => ({
 const fresh = () => ({
   sides: { right: null, left: null }, side: 'right', demo: false, tab: 'nose',
   group: 'bl', raw: false, before: false, faceMm: null, ctx: {}, off: new Set(), notes: '', withMorph: true,
-  scan: null, front: null, pupilMm: null, mode: 'photo', lines: new Set(['bl']), marks: true, linesOn: true, info: '',
+  bite: true, scan: null, front: null, pupilMm: null, mode: 'photo', lines: new Set(['bl']), marks: true, linesOn: true, info: '',
 });
 let S = fresh(), P = null, step = 'start';
 
@@ -564,7 +564,7 @@ function panelAnalysis() {
 const outText = (k, unit = CONTROLS[k][3]) => (k !== 'tight' && P.amt[k] ? amtText(P.amt[k], unit) : `${P.amt[k]}${unit}`);
 function slider(k, [name, lo, hi, help]) {
   const [min, max, stepBy] = CONTROLS[k];
-  const input = el('input', { type: 'range', id: `sl-${k}`, min, max, step: stepBy, value: P.amt[k], oninput() { P.amt[k] = +this.value; render(true); } });
+  const input = el('input', { type: 'range', id: `sl-${k}`, min, max, step: stepBy, value: P.amt[k], oninput() { P.amt[k] = +this.value; if (S.bite && TWIN[k]) P.amt[TWIN[k]] = P.amt[k]; render(true); } });
   input.style.setProperty('--zero', (START[k] - min) / (max - min));
   const box = el('div', { className: 'slide' }, el('label', { htmlFor: input.id, textContent: name }), el('output', { id: `out-${k}` }), input, el('span', { textContent: lo }), el('span', { textContent: hi }));
   if (help) { box.append(el('p', { id: `help-${k}`, className: 'fine', textContent: help })); input.setAttribute('aria-describedby', `help-${k}`); }
@@ -583,6 +583,7 @@ function panelMorph() {
   if (box.dataset.tab !== S.tab) { box.dataset.tab = S.tab; box.replaceChildren(...Object.entries(tab.sliders).map(([k, t]) => slider(k, t))); }
   for (const k in tab.sliders) { $(`sl-${k}`).value = P.amt[k]; $(`out-${k}`).textContent = outText(k); }
 
+  $('bite').hidden = !Object.keys(tab.sliders).some((k) => TWIN[k]); $('bite-on').checked = S.bite;
   const a = result(), { from, after: to } = morphed(P, a), o = S.sides[other(S.side)];
   $('lines').replaceChildren(...lineChips([...visible(a, Object.keys(LINE_KEYS))], S.lines, (k, on) => { pickLine(k, on); render(); }));
   $('big').disabled = !moved(P.amt);
@@ -901,6 +902,8 @@ $('next-pt').onclick = () => {
 };
 for (const [id, raw] of [['pose-lvl', false], ['pose-raw', true]]) $(id).onclick = () => { S.raw = raw; render(); };
 $('face-mm').oninput = (e) => { const v = +e.target.value; S.faceMm = v >= 80 && v <= 150 ? v : null; render(); };
+// Slås kopplingen på får överkäken samma vridning som underkäken, på båda sidorna.
+$('bite-on').onchange = (e) => { S.bite = e.target.checked; if (S.bite) for (const s of have()) S.sides[s].amt.rotU = S.sides[s].amt.rot; render(); };
 $('reset').onclick = () => { P.amt = { ...START }; render(); };
 $('copy').onclick = () => { S.sides[other(S.side)].amt = { ...P.amt }; render(); };
 for (const [id, before] of [['show-after', false], ['show-before', true]]) $(id).onclick = () => { S.before = before; render(); };

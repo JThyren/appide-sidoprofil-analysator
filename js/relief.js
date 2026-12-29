@@ -289,13 +289,15 @@ export function measureFront(p) {
 // Ändringarna från sidobilderna, omräknade till reglagen framifrån. sides: { right?, left? } med reglagen i amt.
 // Haka och käkar är gemensamma för båda sidorna, så där räknas bara de sidor som är ändrade. Annars skulle
 // en ändring som bara är testad på ena sidan bli hälften så stor.
-// Nära nog för en jämförelse: vridningen av underkäken blir hakans rörelse framåt.
+// Nära nog för en jämförelse: käkarnas vridning blir hakans och näsbasens rörelse framåt eller bakåt.
 export function fromSide(sides) {
   const R = sides.right || sides.left, L = sides.left || sides.right, out = still(), fit = (key, v) => { const [lo, hi, by] = limitOf(key); return clamp(Math.round(v / by) * by, lo, hi) || 0; };
   if (!R) return out;
   const used = [R, L].filter((a) => moves(a).length), mean = (f) => used.reduce((v, a) => v + f(a), 0) / (used.length || 1);
-  for (const key of ['jaw', 'maxilla', 'chinV', 'fold']) out[key] = fit(key, mean((a) => a[key]));
-  const chin = (a) => a.chin * share('chin', a.chin) + 45 * Math.sin((a.rot * Math.PI) / 180), c = mean(chin); out.chin = fit('chin', c / share('chin', c));
+  for (const key of ['jaw', 'chinV', 'fold']) out[key] = fit(key, mean((a) => a[key]));
+  // Vridningarna sker kring framtänderna: haktippen ligger ungefär 31 mm under dem och näsbasen 20 mm ovanför.
+  const turn = (deg, mm) => mm * Math.sin((deg * Math.PI) / 180); out.maxilla = fit('maxilla', mean((a) => a.maxilla - turn(a.rotU, 20)));
+  const chin = (a) => a.chin * share('chin', a.chin) + turn(a.rot, 31), c = mean(chin); out.chin = fit('chin', c / share('chin', c));
   for (const [n, a] of [['R', R], ['L', L]]) { out[`infra${n}`] = fit('infra', a.cheek); out[`angleD${n}`] = fit('angleD', a.angleV); }
   return out;
 }

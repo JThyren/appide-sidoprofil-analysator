@@ -85,7 +85,7 @@ test('ändringarna från sidobilderna följer med', () => {
   assert.deepEqual([a.jaw, a.chin, a.angleDR, a.angleDL, a.infraR], [6, 4, 5, 5, 3]);
   const b = F.fromSide({ right: R, left: { ...START, jaw: 2 } }); assert.deepEqual([b.jaw, b.angleDR, b.angleDL], [4, 5, 0]);
   assert.equal(F.fromSide({ right: R, left: START }).jaw, 6, 'en orörd sida halverar inte ändringen');
-  assert.ok(F.fromSide({ right: { ...START, rot: 6 } }).chin > 3); assert.deepEqual(F.fromSide({}), F.still());
+  assert.ok(F.fromSide({ right: { ...START, rot: 6 } }).chin > 3); assert.equal(F.fromSide({ right: { ...START, rotU: 6 } }).maxilla, -2); assert.deepEqual(F.fromSide({}), F.still());
 });
 
 test('varje reglage och punkt har text', () => {
